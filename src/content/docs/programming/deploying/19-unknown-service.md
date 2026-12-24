@@ -97,7 +97,7 @@ flowchart TB
 ### The eight steps
 
 1. **What do the users see?** In their words. All users or some? Always or sometimes? **Since when?**
-2. **What has changed at this time?** New version, settings, certificate, more guests, a neighbour. Most faults have a change as the reason.
+2. **What has changed at this time?** New version, settings, certificate, more guests, a neighbour. Most faults have a change as the reason. If there are forty commits in between, `git bisect` halves them again and again until one is left.
 3. **Can I see it myself?** One command that shows the fault, for example `curl -w`. Without it, you never know if you are finished. For "it works on my computer", one test halves all possible reasons: start **the same image** with the same settings on your computer. If it fails there too, the image is the reason. If not, the surroundings are: variables, rights, network, limits.
 4. **Which class?** Calculates, waits, gone, or works.
 5. **One guess, one test.** Write down what you expect **before** you look. If it is not so, the guess was wrong, and this is progress.
@@ -212,6 +212,7 @@ openat(AT_FDCWD, "/data/tickets.log", O_WRONLY|O_CREAT|O_APPEND, 0666) = 6 <0.00
 | `ENOENT` | There is no such file. Often harmless: programs search in several places |
 | `EACCES`, `EPERM` | Not allowed |
 | `ECONNREFUSED`, `ETIMEDOUT`, `EHOSTUNREACH` | The three kinds of "no" of the network |
+| `ENOTFOUND` (Node.js), `UnknownHostException` (Java) | The **name** was not found. Nobody has even tried to connect. Look at the spelling, the namespace, the Docker network |
 | `EMFILE` | This process has too many files open |
 | `ENOSPC` | The disk is full |
 | `EAGAIN` | "Nothing there now, ask later." Normal, no fault |
@@ -257,7 +258,7 @@ If the CPU is high, `strace` shows little, because the program does not ask anyb
 | PHP | The slow log of PHP-FPM, see [PHP](/programming/deploying/13-php/) |
 | Ruby | `rbspy` |
 | Python | `py-spy` |
-| Go | `pprof` |
+| Go | `pprof`, if the developers have built it in: `go tool pprof http://HOST:PORT/debug/pprof/profile`. Otherwise `perf` |
 | C, C++, Rust | `perf top`, `gdb -p`, see [C and C++](/programming/deploying/15-c-and-cpp/) |
 
 All of them answer the same question: **where is it, again and again, when I look?** Take three pictures with five seconds between them. What stands in all three is your suspect.
@@ -272,10 +273,17 @@ All of them answer the same question: **where is it, again and again, when I loo
 | "It hangs since midnight" | A lock file, or a full disk after the backup |
 | "It works, but not from outside" | It listens on `127.0.0.1` instead of `0.0.0.0` |
 | "It fails after some hours, a restart helps" | Something is not closed: files, connections, memory |
-| "It fails for some users" | One of several copies is ill |
+| "It fails for some users" | One of several copies is ill, or one server with several copies: older processor, busy neighbours. Move one pod away as a test |
 | "Certificate not valid" | The clock is wrong, or the intermediate certificate is missing |
 | "Exactly 30, 60 or 300 seconds" | A time limit. Search for the setting with this number |
 | "Everything is good, but data is missing" | The program ignores an error when writing |
+
+**Four reasons that programs share:**
+
+- **An outgoing call without a time limit.** The partner is slow, and everybody waits with it. In Java all threads stand in `socket read`, in Gunicorn the master kills the workers after 30 seconds, in Node.js the memory grows. Each call to somebody else needs a limit. Test it with a slow partner.
+- **A question to the database without an index.** With the ten rows of the test it is quick, with ten million it reads the whole table. `EXPLAIN (ANALYZE)` in front of the question shows it: `Seq Scan`, and a huge number at `Rows Removed by Filter`.
+- **Status 499 in the log of nginx.** The visitor, or the service that asked, did not want to wait any longer. Your program still finishes the work. If the other side tries again, the order is there twice.
+- **Redis stands still.** It does one command at a time. One long script, or `KEYS *`, stops all others.
 
 ## Worked example
 
@@ -535,7 +543,7 @@ Good for 4,000 tickets. With a restart each night, that is enough for a long tim
 3. Refused comes at once: the machine is there, the port is closed. Timeout: no answer at all, because of the address, the machine or a firewall.
 4. Those from before the repair in step 6. The program could not reach the stamp server, wrote 0 and told nobody. The data are wrong, and somebody must know this. A slow program was not the only damage.
 5. `timeout 10 strace -f -T -e trace=network -p 1`. The `-f` is needed, because Java has many threads.
-6. For example (after step 9): `for i in $(seq 2000); do curl -s -o /dev/null http://localhost:8190/; done &` and then `./tools.sh timeout 5 strace -c -p 1`. The table does not show the waiting time, only the time of work in the kernel (use `-w` for real time). With `-w`, it is `accept`: most of the time, the program waits for the next guest. So it is healthy.
+6. For example (after step 9): `for i in $(seq 2000); do curl -s -o /dev/null http://localhost:8190/; done &` and then `./tools.sh timeout 5 strace -c -w -p 1`. (Without `-w`, the table shows only the time of work in the kernel, and not the waiting.) It is `accept`: most of the time, the program waits for the next guest. So it is healthy.
 7. Disk or network storage (NFS) does not answer. Look at `dmesg` and the storage. The process will only end when the kernel gets an answer.
 8. The program only listens to its own container. Set it to `0.0.0.0`.
 9. `-f`. You see only the first thread, which waits for the others for its whole life.
@@ -661,6 +669,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Prepare the tool box** before you need it: is the image of the tools in your registry? May you use `kubectl debug` in production?
 - **Two people for large faults:** one repairs, one writes and talks to the users.
 - **A review without blame.** "Who was it?" makes people silent. "How could it be possible?" makes the system better.
+- **How much failure is allowed?** With a goal of 99.9 percent in 30 days, it is 43 minutes (30 × 24 × 60 × 0.001). This is the *error budget*. If it is used up, safety comes before new functions for a while.
 - **OpenTelemetry** puts a trace into each request: which service waited for which one, and how long. It is step 4 and 5 of this page, always on, for all services. It exists for all large languages, and with eBPF even for programs that you cannot change.
 
 ## The same idea in other languages

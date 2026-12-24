@@ -380,9 +380,10 @@ jobs:
       - run: ./deploy.sh prod "ghcr.io/${{ github.repository }}@${{ needs.image.outputs.digest }}"
 ```
 
-- The yes of a person is not in the file. It is set in the repository, at the environment `production`: "Required reviewers".
+- The yes of a person is not in the file. It is set in the repository, at the environment `production`: "Required reviewers". **In a private repository, this exists only with GitHub Enterprise.** Otherwise, the job would start without asking. Then put production into a second workflow that a person starts with the digest (`on: workflow_dispatch`), as on [page 17](/programming/deploying/17-pipelines/#reading-a-workflow-of-github-actions).
 - Test stage and production take the **digest** from the job `image`. Nothing is built twice. The way of the digest: the step has `id: build`, the job hands it out under `outputs`, the next jobs read it with `needs.image.outputs.digest`. Every line is explained in [From the test to production](/programming/deploying/17-pipelines/#from-the-test-to-production).
 - `runs-on: [self-hosted, shop]` is a runner on the server itself, because `deploy.sh` starts the container on the machine where it runs. If you assume that `deploy.sh` goes to the server with SSH, a normal machine is right too. **Say which one you assume.**
+- If the name on GitHub has capital letters, write the address of the image by hand in small letters.
 - `cache: maven` and `type=gha` are the two caches.
 - Rights: only the job `image` may write packages.
 
@@ -450,6 +451,7 @@ spec:
       terminationGracePeriodSeconds: 45
       topologySpreadConstraints:
         - maxSkew: 1
+          minDomains: 2
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: DoNotSchedule
           labelSelector:
@@ -494,7 +496,7 @@ spec:
 - **Start:** 5 × 30 = 150 seconds, a reserve over the 90.
 - **Stop:** 10 + 20 is 30, so 45 with a reserve.
 - **Memory:** never more than 900 MB, so 1 GB. Request and limit are equal here. Java does not give memory back easily, and so the pod is among the last ones to be removed from a full server.
-- **One server lost:** two copies are the least, and they must stand on different servers. `DoNotSchedule` makes it a **must**: a pod that finds no other server stays `Pending`. `ScheduleAnyway` would only be a wish, and both could land on the same server. `matchLabelKeys` counts old and new pods separately, so an update also works with only two servers.
+- **One server lost:** two copies are the least, and they must stand on different servers. `DoNotSchedule` together with `minDomains: 2` makes it a **must**: a pod that finds no other server stays `Pending`. Without `minDomains`, both could start on the same server if it is the only one left. `ScheduleAnyway` would only be a wish, and both could land on the same server. `matchLabelKeys` counts old and new pods separately, so an update also works with only two servers.
 - **The password:** `secretKeyRef` takes **one** value out of a Secret and gives it another name. `name` is the Secret, `key` the entry in it.
 - **CPU:** the text says nothing about it. 500m is a guess, and you must **say** that it is one.
 

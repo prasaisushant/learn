@@ -150,6 +150,8 @@ row 5
 seg normal file in the jar | application.yml | gray
 ```
 
+To give a file from outside, use `SPRING_CONFIG_ADDITIONAL_LOCATION=/config/`. It **adds** to the normal places. The similar `SPRING_CONFIG_LOCATION` **replaces** them, and then the file in the jar is not read any more.
+
 **From a setting to a variable.** The rule is simple: dots become underscores, hyphens
 disappear, and everything is in capital letters.
 
@@ -162,6 +164,8 @@ disappear, and everything is in capital letters.
 
 **An unknown name is not an error.** If you write `SPRING_DATASOURCE_ULR`, Spring Boot ignores it
 without a word. So if a setting has no effect, check the spelling first.
+
+In a settings file, `${DB_URL:localhost}` means: the variable `DB_URL`, or `localhost` if it does not exist. Such a default hides a forgotten setting. Without it, the start fails with `Could not resolve placeholder`, and this is better.
 
 **A profile** is a named set of settings. `SPRING_PROFILES_ACTIVE=prod` loads `application-prod.yml` in
 addition. One of the first lines of the log, after the large logo, says which one is active: `The following 1 profile is active: "prod"`. Search it with `docker logs NAME | grep profile`. Good teams use profiles for
@@ -185,7 +189,32 @@ addition. One of the first lines of the log, after the large logo, says which on
 | `management.endpoints.web.exposure.include` | Which Actuator addresses are open | Only `health` |
 | `management.server.port` | A separate port for Actuator | Same as `server.port` |
 | `logging.level.root` | How much is logged | `INFO` |
+| `logging.level.com.bluecup` | The same for one part of the program. The most exact name wins. As a variable: `LOGGING_LEVEL_COM_BLUECUP=DEBUG` | Like `root` |
+| `spring.servlet.multipart.max-file-size` | Largest uploaded file. Beside it `max-request-size` for the whole request (10 MB). The proxy in front has its own limit | 1 MB |
+| `server.max-http-request-header-size` | Largest header. **400 only for single users** is often this: their cookie or login token is too large | 8 KB |
+| `server.servlet.session.timeout` | How long a session stays in memory | 30 min |
 | `logging.structured.format.console` | JSON logs: `ecs` for Elastic, `logstash` for Logstash and most others, `gelf` for Graylog | Off |
+
+The levels, from serious to talkative, are `ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE`. A level lets itself and everything more serious through.
+
+**The clean stop covers only web requests.** Tasks that the program does in the background (`@Async`) are cut off. `spring.task.execution.shutdown.await-termination=true` and `...await-termination-period=30s` let them finish. What must never be lost belongs into a queue or a table.
+
+**HTTPS directly in the service:** since 3.1, Spring Boot reads normal PEM files (*SSL bundles*), so nobody must build a key store. With `reload-on-update`, a renewed certificate works without a restart:
+
+```yaml
+spring:
+  ssl:
+    bundle:
+      pem:
+        web:
+          reload-on-update: true
+          keystore:
+            certificate: /tls/tls.crt
+            private-key: /tls/tls.key
+server:
+  ssl:
+    bundle: web
+```
 
 **Behind a reverse proxy**, the service sees only the proxy. It then thinks that the page was asked for with
 `http`, not `https`, and builds wrong links, or redirects in a circle. `server.forward-headers-strategy=native` tells it to believe the
@@ -202,7 +231,7 @@ The library **Actuator** adds addresses for operations below `/actuator`:
 | `/actuator/health/liveness` | Only: is the program itself alive? |
 | `/actuator/health/readiness` | Can it take requests? |
 | `/actuator/prometheus` | Metrics, if the library `micrometer-registry-prometheus` is there |
-| `/actuator/env`, `/heapdump`, `/threaddump` | Settings, memory, threads. **Never open these to the internet** |
+| `/actuator/env`, `/heapdump`, `/threaddump` | Settings, memory, threads. **Never open these to the internet**. `/env` also names the **source** of each value, so you see which file or variable has won |
 
 **A useful one at night:** `/actuator/loggers` changes how much is logged, **without a restart**. It must be opened first (`management.endpoints.web.exposure.include=health,loggers` and `management.endpoint.loggers.access=unrestricted`), on an inner port. Then you ask for one package, change it, and set it back later:
 
@@ -214,6 +243,19 @@ curl -s -X POST -H 'Content-Type: application/json' -d '{"configuredLevel":"DEBU
 `-X POST` sends instead of asking, `-H` adds a header that says "this is JSON", and `-d` is the content. The change counts only for **this one copy**, and it is gone after a restart. To set it back, send `null` instead of `"DEBUG"`.
 
 **Too many metrics.** Each combination of labels is a line of its own in Prometheus. A label with the address `/customers/4711/orders` makes one line for each customer, and one day Prometheus falls over. The label must hold the pattern, `/customers/{id}/orders`. Spring does this by itself, but metrics that a team writes on its own often do not. A `sample_limit` in Prometheus protects you from it.
+
+The two questions that you ask Prometheus first. A counter only grows, so you always ask for its speed with `rate`:
+
+```text
+share of errors in percent
+sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+  / sum(rate(http_server_requests_seconds_count[5m])) * 100
+
+time in which 95 percent of the requests are finished
+histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket[5m])))
+```
+
+The second one needs the setting `management.metrics.distribution.percentiles-histogram.http.server.requests=true`. It puts all copies together correctly. The average of the 95 percent values of three pods is a number without a meaning.
 
 `/heapdump` gives the caller the complete memory, with all passwords and customers in it. By default, only `health` is open.
 Many attacks on Java services begin with a team that wrote `include=*`.
@@ -257,12 +299,18 @@ calls another slow service while it holds a connection. A larger pool only hides
 
 There is also a pool that blocks **itself**: each request holds one connection and asks for a second one. If ten requests do it at once, all ten connections are lent, and all ten wait for an eleventh. In the database you see sessions with `idle in transaction`. A larger pool helps for today. The repair is: one connection per request.
 
+**Calls to other services have a pool too.** The common library Apache HttpClient 5 allows only 5 connections to the same address and 25 in total. The partner is fast, but your calls wait in your own house. Both numbers must fit the number of parallel requests.
+
 **The calculation that somebody must do:** copies × pool size, for all services together, must stay below
 `max_connections` of the database, with some reserve for you. During a rolling update, old and new copies
 run at the same time, so count more copies than usual. If the number gets too high, make the pools smaller, or put a
 **PgBouncer** between them, a program that shares few connections among many clients.
 
 **What changes with PgBouncer?** In its usual mode, *transaction*, a client gets a real connection for only one transaction. The next one may run on another connection. So everything that lives longer than a transaction breaks: `SET`, temporary tables, `LISTEN`, and locks for a whole session. Tools that change tables should therefore connect directly to the database. If it is too small, its command `SHOW POOLS` shows clients in the column `cl_waiting`.
+
+:::caution[PgBouncer and Java]
+After five uses, the PostgreSQL driver of Java stores a query **in the connection** (*prepared statement*). In the mode *transaction*, the next call meets another connection, and you see `prepared statement "S_3" already exists` or `does not exist`, only sometimes, only under load. Three repairs, one is enough: `prepareThreshold=0` in the JDBC address, or PgBouncer 1.21 or newer with `max_prepared_statements` above 0, or the mode *session*. Rails has the same trouble. There, it is `prepared_statements: false` in `database.yml`.
+:::
 
 **The database moves to another server.** In a cluster of databases, one is the **primary**, which may write. If it fails, another takes over. The pool does not notice it: its open connections still lead to the old server, which may now only read. The log says `cannot execute INSERT in a read-only transaction`. First aid is a restart of the copies, one after the other. For the next time, set these:
 
@@ -271,8 +319,11 @@ run at the same time, so count more copies than usual. If the number gets too hi
 | `targetServerType=primary` in the JDBC address, with all servers in it | The driver looks for the server that may write |
 | `spring.datasource.hikari.max-lifetime` | Connections are replaced after this time (30 minutes by default) |
 | `spring.datasource.hikari.keepalive-time` | Tests quiet connections now and then |
-| `connectTimeout`, `socketTimeout` in the JDBC address | Do not wait forever for a server that is gone |
-| `networkaddress.cache.ttl` of Java | How many seconds Java remembers an address from DNS |
+| `connectTimeout`, `socketTimeout` in the JDBC address | Do not wait forever for a server that is gone. After `socketTimeout`, the database may still work on the query. Its own limit is `statement_timeout` |
+| `networkaddress.cache.ttl` in the file `$JAVA_HOME/conf/security/java.security`. With `-D`, it has **no** effect. The option for the command line is `-Dsun.net.inetaddr.ttl=5` | How many seconds Java remembers an address from DNS |
+| `spring.datasource.hikari.leak-detection-threshold=60000` | Writes a warning with the place in the code if a connection is lent for more than 60 seconds. It does not take it back |
+
+**Copies for reading** (*read replicas*) are always a little behind, and more when it is busy. A guest changes the address, looks at the page again, and sees the old one. In PostgreSQL, `select now() - pg_last_xact_replay_timestamp()` on the copy shows how much. The usual remedy: whoever has just written, reads from the primary for some seconds.
 
 ### Database changes at the start
 
@@ -284,7 +335,11 @@ What you should know about it:
 
 - A long change makes a long start. The liveness check must not interrupt it, so use a startup probe.
 - If a copy is killed in the middle, Liquibase may leave its lock behind. The next start then says `Waiting for changelog lock`. The lock is a row in the table `databasechangeloglock`. Release it only when you are sure that no change is running.
+- **A half-finished change.** `Detected failed migration to version 12`. PostgreSQL takes a failed file back completely. **MySQL and MariaDB cannot**: each `ALTER TABLE` counts at once. Look which lines of the file have run, finish or remove them by hand, then `flyway repair` deletes the failed entry, and you start again. So: one change in each file.
 - **Never change a file that has already run**, not even a comment in it. Flyway notes a checksum of each file, and stops with `Migration checksum mismatch`. Restore the old file, and write a new one with the next number.
+- **Flyway on a database that already exists** stops with `Found non-empty schema(s) ... but no schema history table`. This protects you from creating everything again. Tell it once which version the present state is: `flyway baseline -baselineVersion=1`.
+- `Detected resolved migration not applied`: somebody merged a file with a **lower** number after a higher one had run. Give it a new number. Timestamps as numbers avoid it.
+- **`spring.jpa.hibernate.ddl-auto=update`** lets the program change tables by itself, without a version and without a way back. `create` even deletes the data. In production, only `validate` or `none`.
 - During an update, the old program meets the new tables. So a column is first added, and removed only in a **later** release. [Kubernetes for applications](/programming/deploying/18-kubernetes/) shows this step by step.
 
 ### An image with good layers
@@ -318,13 +373,17 @@ The four folders, from "changes rarely" to "changes often":
 | Folder | What is in it |
 | --- | --- |
 | `dependencies` | The libraries |
-| `spring-boot-loader` | The start program of Spring Boot. Java cannot read a jar inside of a jar, so this helper does it |
+| `spring-boot-loader` | Empty here. It is for the helper that reads jars inside of a jar, and we no longer need it: the libraries are now normal files in `lib` |
 | `snapshot-dependencies` | Libraries that are still in work, with `-SNAPSHOT` in the version. Mostly empty |
 | `application` | Your own classes and settings |
 
 `-Djarmode=tools` starts a helper inside of the jar instead of the program. `extract --layers` sorts the content
 by how often it changes, and `--destination` names the folder. The `COPY` lines go from "rarely" to "often". In our lab, the
 libraries are 25 MB in one layer, and your own code 16 kB in the last one.
+
+**You will also meet the other form:** `extract --layers --launcher`. It makes no `stock.jar`, but a folder with single classes, and the start is `java org.springframework.boot.loader.launch.JarLauncher`. Both forms are good, but do not mix them.
+
+A Spring Boot jar must not be packed again with `zip`. The libraries in it must lie there **uncompressed**, or it does not start.
 
 `-XX:+ExitOnOutOfMemoryError` ends the process when the heap is full. Without it, a Java program can go on half dead:
 one thread has died, the port is open, and nothing works.
@@ -339,6 +398,8 @@ CMD ["java", "-XX:AOTCache=stock.aot", "-jar", "stock.jar"]
 ```
 
 `spring.context.exit=onRefresh` ends the program as soon as everything is loaded, and the second `-D` keeps our service away from the database, which does not exist during the build. The folder must belong to the user of the container. We measured a start of 2.5 seconds without the file and 1.6 seconds with it, for 67 MB more in the image. The file works only with **exactly** the same Java, the same jar and nearly the same options. Otherwise Java ignores it. So always make it in the image in which it is used.
+
+`AOTCacheOutput` needs Java 25. Java 24 needs two separate runs for it.
 
 ### War files and Tomcat
 
@@ -359,11 +420,14 @@ folder /usr/local/tomcat
     folder legacy | Tomcat unpacks it by itself
 ```
 
+- **What lies in a `.war`:** `WEB-INF/classes` (own classes and settings), `WEB-INF/lib` (libraries), `WEB-INF/web.xml`. Only `WEB-INF` and `META-INF` are protected. **Everything else can be loaded by any browser**, also a file `passwords.txt`.
+
 - **The name of the file is the address.** `legacy.war` answers below `/legacy`. A file `ROOT.war` answers at `/`.
-- **Settings of the JVM** go into the variable `CATALINA_OPTS`.
+- **Settings of the JVM** go into the variable `CATALINA_OPTS`. On a server without containers, write it into `bin/setenv.sh`. Tomcat reads this file by itself, and an update does not overwrite it.
+- **In a container, start with `catalina.sh run`.** `startup.sh` puts Tomcat into the background and ends. Then process 1 has ended, and the container stops with code 0.
 - **`javax` or `jakarta`?** In 2020, a package was renamed from `javax.servlet` to `jakarta.servlet`. Tomcat 9 and older know only the old name, Tomcat 10 and newer only the new one. An old application on a new Tomcat starts and answers 404 everywhere, or shows `NoClassDefFoundError: javax/servlet/...`. Convert it with the migration tool of Tomcat. Tomcat 9 still runs it as it is, but only as a short answer: the support for Tomcat 9 ends on 31 March 2027.
 - **One application per Tomcat.** Several in one are possible, but then one with a memory problem kills all.
-- **Remove the example applications** and never open the manager application to the internet.
+- **Remove the example applications** and never open the manager application to the internet. With the manager, one uploads and starts applications. Whoever gets in, runs any program on your server.
 
 A modern way is a small image: `FROM tomcat:11-jre25-temurin` and `COPY legacy.war /usr/local/tomcat/webapps/ROOT.war`.
 
@@ -387,7 +451,8 @@ faster and need less memory. You recognise Quarkus in the `pom.xml` (`io.quarkus
 Two things in Quarkus surprise people:
 
 - **Some settings are fixed during the build**, for example the kind of database (`quarkus.datasource.db-kind`). A variable at the start does not change them, and there is only a warning. The address and the port can be changed at the start. The documentation marks the fixed ones with a lock.
-- **Profiles** are chosen with `QUARKUS_PROFILE`, and values for one profile have a prefix in the same file: `%prod.quarkus.log.level=WARN`.
+- **Profiles** are chosen with `QUARKUS_PROFILE`, and values for one profile have a prefix in the same file: `%prod.quarkus.log.level=WARN`. A packaged application takes `prod` by itself.
+- **Few threads for all.** Quarkus often works on a few threads that must never wait. If one slow call to the database stops everybody, the developers have forgotten the mark `@Blocking`.
 
 **Native image:** GraalVM can translate the whole program into machine code during the build. The result is a normal Linux
 program without a JVM.
@@ -404,6 +469,8 @@ seg surprises | classes loaded by name must be registered | orange
 ```
 
 Tools that attach themselves to a JVM do not work with it, for example an agent for tracing (`-javaagent`). Tracing must be built in.
+
+Three more differences: it does not read `JAVA_TOOL_OPTIONS`, so give the limit to the program itself (`./app -Xmx512m`). Its list of trusted certificates comes from the build, so a new company certificate needs a new build or `-Djavax.net.ssl.trustStore=`. And it cannot take a heap dump in the normal way.
 
 It fits functions that start for one request, and command-line tools. For a service that runs for weeks, the normal
 JVM is mostly the better choice.
@@ -437,10 +504,15 @@ limit of 200 is then gone, and the next narrow place, usually the pool or a part
 | `Failed to configure a DataSource` | The address of the database is missing |
 | `Connection to localhost:5432 refused` | It searches the database in **its own** container |
 | `UnknownHostException: db` | The name is wrong, or both are in different Docker networks |
+| `SocketTimeoutException: Read timed out` | The connection is good, but the answer took too long. The partner is slow |
+| `SocketTimeoutException: Connect timed out` | No answer at all: firewall or wrong address |
 | `password authentication failed` | Wrong password or user |
 | `Port 8080 was already in use` | Another program has the port |
 | `Could not resolve placeholder 'cafe.branch'` | A setting without a default is missing |
 | `Schema validation: missing table` | The database changes did not run |
+| `relation "orders" does not exist`, but you see the table | You look at another place than the program. Ask in its connection: `select current_database(), inet_server_addr()` and `show search_path` |
+| `... form a cycle` | Two parts of the program need each other. Since Spring Boot 2.6, the start stops. First aid: `spring.main.allow-circular-references=true` |
+| `ClientAbortException: Broken pipe` | The guest has left before the answer was finished. Usually harmless |
 
 ## Demo lab
 
@@ -492,6 +564,8 @@ No active profile set, falling back to 1 default profile: "default"
 Tomcat started on port 8080 (http) with context path '/'
 Started StockApplication in 2.224 seconds (process running for 2.459)
 ```
+
+`2.224` is the time of the application, `2.459` the time since the start of the JVM. For the startup probe, the second one counts.
 
 `CAFE_BRANCH` covered the default in the jar. The tables were created at the start from a file in the jar.
 
@@ -732,6 +806,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Startup probe:** our small service was ready after 3 seconds with a whole CPU. With a limit of a quarter CPU, the same start can take ten times as long. Measure with the limits of production.
 - **Heap and copies:** two copies with 1 GiB each are mostly better than one with 2 GiB, because one can fail or be updated.
 - **From Spring Boot 2 to 3:** version 3 needs Java 17 or newer and the new `jakarta` names. Do it in two steps that you can test alone: first raise Java, because 2.7 also runs on 17, and only then the framework.
+  Three things fail **without a message**: settings with new names (`spring.redis.host` is now `spring.data.redis.host`, and the default `localhost` is taken), addresses with a slash at the end (`/orders/` now gives 404), and names of metrics on your dashboards. The library `spring-boot-properties-migrator`, added for a short time, prints the old settings at the start.
 - **Versions:** a Spring Boot version gets free updates for a bit more than a year. Support for 3.5 ended in June 2026, and for 4.0 it ends in December 2026. Put this date into your list of services.
 
 ## The same idea in other languages

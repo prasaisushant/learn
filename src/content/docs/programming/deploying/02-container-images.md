@@ -184,7 +184,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev
 ### What must stay out
 
 `COPY . .` copies everything, also your `.git` folder, your local `node_modules` and
-the file with your passwords. A file `.dockerignore` next to the Dockerfile lists
+the file with your passwords. A file `.dockerignore` in the folder that you give to `docker build` (the `.` at the end) lists
 what Docker must not even look at:
 
 ```text title=".dockerignore"
@@ -229,6 +229,12 @@ The name after `FROM` has the form `name:tag`. The **tag** says version and vari
 | `node:24-alpine` | Alpine Linux, very small, with another C library | Running, if you know the next section |
 | Distroless, for example `gcr.io/distroless/java25-debian13` | Only the runtime. No shell, no package manager | Running, with less for an attacker to use |
 | `scratch` | Nothing at all | Static programs in C, Go or Rust |
+
+**The word for the Debian release.** `python:3.13-slim` moves to the next Debian one day. Then package names with a number change, for example `libicu72` to `libicu76`, and the build ends with `Unable to locate package`. So write the release into the tag: `python:3.13-slim-trixie`. `bookworm` is Debian 12, `trixie` is Debian 13. `cat /etc/os-release` in the image tells you.
+
+**Distroless comes in sizes.** `static` has no C library, `base` has glibc and OpenSSL, `cc` also has the library of C++. A C++ program that is not static needs `gcr.io/distroless/cc-debian13`.
+
+**Slim images have no fonts.** A program that makes PDF files or pictures draws empty boxes then, and **reports no error**. Install `fonts-dejavu-core`, and look at a real PDF in the test, not only at the status 200.
 
 **`scratch` is emptier than you think.** There are no CA certificates (so each HTTPS call fails), no list of time zones, no `/tmp` and no users. `gcr.io/distroless/static` is nearly as small and has all four. It is the better choice for most static programs.
 
@@ -290,6 +296,8 @@ There are three ways out:
 **Two more surprises on Alpine:**
 
 - **Python** packages with C code come ready-made as **wheels**, mostly for glibc. If there is none for musl, `pip` compiles the package itself. This needs `gcc` and many minutes. For such projects, `python:slim` is faster to build and often even smaller.
+- **pip knows only Python.** A package can need a library of the system, for example `libgomp.so.1`. `pip check` says nothing about it, and the program ends at the first `import`. Install the library in the last stage (`apt-get install libgomp1`).
+- **Databases and the alphabet.** The C library decides in which order letters come. If the image of PostgreSQL changes from Debian to Alpine, or to another Debian, the finished indexes for text no longer fit. The log says `collation version mismatch`, some rows are not found any more, and doubles appear in unique columns. Keep the release in the tag. After a change: remove doubles, `REINDEX DATABASE shop`, then `ALTER DATABASE shop REFRESH COLLATION VERSION`.
 - **Memory with many threads:** musl gives out memory more slowly when many threads ask at the same moment. The same service can then answer fewer requests per second. If you suspect it, run the same load test on both bases.
 
 **Rule: never copy `node_modules`, `vendor` or a compiled program from your laptop
@@ -308,7 +316,7 @@ because a normal local image can hold only one of them on some systems.
 
 **How can an Intel machine run the `RUN` lines of an ARM image?** Normally, it cannot. The build stops with
 `exec format error`. It needs an **emulator**, QEMU: a program that reads the foreign
-instructions and carries them out one by one, like an interpreter at a meeting. You install it once:
+instructions and carries them out one by one, like an interpreter at a meeting. This command installs it. The kernel forgets it when the machine restarts, so repeat it then, or install the package `qemu-user-static`:
 
 ```bash norun
 docker run --privileged --rm tonistiigi/binfmt --install arm64
@@ -339,6 +347,8 @@ Docker fills in the three variables: `BUILDPLATFORM` is your machine, and `TARGE
 
 **One name, two images.** After such a build, the tag points to a small list, the **index** (also *manifest list*), with one image for each processor. Whoever pulls gets the fitting one. If there is none, the message is `no matching manifest for linux/arm64`.
 
+`docker buildx imagetools inspect` may also show a line with `unknown/unknown`. It is no strange processor. It is a note about how the image was built.
+
 In a cluster with both kinds of servers, an image for only one of them must be bound to the right nodes: `nodeSelector: {kubernetes.io/arch: amd64}`. This is first aid until there is an image for both.
 
 ### Who runs the program?
@@ -361,6 +371,8 @@ checks `runAsNonRoot`.
 A normal user cannot write everywhere. If the program must write, give it one folder:
 `COPY --chown=node:node` for files, or a **volume**, a folder from outside, for data.
 Never repair this with `chmod 777`.
+
+**`EACCES: permission denied, mkdir '/.npm'`.** Some clusters start each image with a random user number. This number has no entry in `/etc/passwd`, so its home is `/`, where it may not write. Set `ENV HOME=/tmp`, and start the program directly instead of with `npm start`.
 
 ### ENTRYPOINT, CMD and the two ways to write them
 
@@ -408,6 +420,9 @@ Don't switch the check off. Give each tool the certificate of the company:
 
 Java is the one that surprises people: it has its own list of certificates and does
 not look at the one of the system. `keytool` is the tool for it, `-cacerts` means the
+
+**The cluster cannot pull: `x509: certificate signed by unknown authority`.** The certificate in your image does not help here, because the image is not there yet. The **server** pulls it, so each server of the cluster must know the company (in its own system list or in the settings of containerd).
+
 list of this Java, and `changeit` really is its normal password.
 
 Java has two words for two files that look alike:
@@ -419,6 +434,8 @@ key | Key store | "Who am I?" The own key and certificate of this service, for H
 
 - `-Djavax.net.ssl.trustStore=/path/company.jks` names another trust store. Take care: it **replaces** the normal list. If only your company is in it, all public addresses fail.
 - `-Djavax.net.debug=ssl:handshake` prints each step of the HTTPS connection. You see which certificate came and why Java did not like it.
+- **Two keys in one key store?** After a renewal, the service may still show the old one. Name the right one with `server.ssl.key-alias` (Spring Boot), or remove the old one: `keytool -delete -alias old -keystore company.p12`. Restart, and look from outside with `openssl s_client -connect host:443`.
+- **`No appropriate protocol` after an update of the image:** the new Java has switched off an old version of TLS, and your partner speaks only this one. The right repair is at the partner. Until then, make an exception for **this one service**, with an end date: an own file, given with `-Djava.security.properties=/config/old-tls.properties`, in which `jdk.tls.disabledAlgorithms` is shorter. Never keep the old Java for all.
 
 **The address of the proxy only for the build:**
 
@@ -427,6 +444,8 @@ docker build --build-arg HTTP_PROXY=http://proxy.example.com:3128 --build-arg HT
 ```
 
 Docker knows these three names, and they do not stay in the image. `ENV HTTP_PROXY=...` in the Dockerfile **does** stay. Then the finished service sends its internal calls to the proxy too, and nobody understands why.
+
+Two traps: a password in this address needs its special signs in code, `Winter#26` becomes `http://user:Winter%2326@proxy:3128`. Otherwise the proxy answers 407. And there is **no common rule** for `NO_PROXY`. Some programs understand `10.0.0.0/8`, others only names. In a cluster, use names, and set `localhost,127.0.0.1,.svc,.cluster.local` and the domain of your company.
 
 ### Images without a Dockerfile
 

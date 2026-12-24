@@ -104,7 +104,7 @@ Two things go to the server: your JavaScript, and those packages that are needed
 
 Until 26, only even versions got long-term support. **From 27 on, this changes:** there is one new version per year, and each one gets long-term support. 27 appears in April 2027 and becomes LTS in October 2027.
 
-Where does the project say which one it wants? In `engines` of `package.json`, `.nvmrc` or `.node-version`. `engines` is only a warning for npm, unless `engine-strict=true` stands in the file `.npmrc`.
+Where does the project say which one it wants? In `engines` of `package.json`, `.nvmrc` or `.node-version`. `engines` is only a warning for npm, unless `engine-strict=true` stands in the file `.npmrc`. On laptops, the program `nvm` keeps several versions and reads `.nvmrc`. An image has exactly one.
 
 ### package.json, line by line
 
@@ -128,16 +128,20 @@ Where does the project say which one it wants? In `engines` of `package.json`, `
 | `type` | `module` means the modern way to load files (`import`). Without it, the old way (`require`) |
 | `scripts` | Short names for commands. `npm run build` runs `tsc`. For `start` and `test`, you can leave out `run` |
 | `dependencies` | Needed at run time |
+| `private: true` | `npm publish` refuses. So an internal service cannot land on the public npm by mistake |
 | `devDependencies` | Needed only for building and testing |
 
 A command in `scripts` finds programs in `node_modules/.bin`. So `tsc` works there, and not in your own shell. In the shell, write `npx tsc`.
+
+A start command may contain `node --env-file=.env server.js`. It reads settings from a file. A variable that is already set **wins** over the file. In an image, this file should not exist, and then Node.js does not start at all. `--env-file-if-exists` allows it to be missing.
 
 **`import` and `require`:** two ways to load a library, called **ESM** and **CommonJS**. If you see `require is not defined in ES module scope` or `Cannot use import statement outside a module`, a file is read in the wrong way. Look at `type`, and at the endings `.mjs` (always modern) and `.cjs` (always old).
 
 Two more messages belong here:
 
-- **`ERR_REQUIRE_ESM`:** a new library exists only in the modern form, and an old Node.js cannot load it with `require`. Versions from 22.12 on can. So the best answer is a supported Node.js. For a short time, the last older version of the library helps too.
+- **`ERR_REQUIRE_ESM`:** a new library exists only in the modern form, and an old Node.js cannot load it with `require`. Versions from 22.12 on can. So the best answer is a supported Node.js. For a short time, the last older version of the library helps too. Or the developers load it with `await import('NAME')`, which old versions can do.
 - **`ERR_MODULE_NOT_FOUND` for a file of your own project, which is there:** in the modern form, Node.js wants the full name with the ending, `./utils/money.js` and not `./utils/money`. Some developer tools guess the ending, so it worked on the laptop. The developers must write it. With `"module": "nodenext"` in `tsconfig.json`, the compiler reminds them.
+- **`Cannot find module '@/db/client'`:** a short name from `paths` in `tsconfig.json`. Only the TypeScript tools know it. `tsc` checks it and leaves it as it is, and `node` does not know what to do with it. The developers rewrite it in the build (a bundler, or `tsc-alias`), or use `imports` in `package.json`, which Node.js understands.
 
 ### Version numbers and the lock file
 
@@ -153,7 +157,7 @@ row 5.1.2
 seg exactly this one | | green
 ```
 
-So `^5.0.0` in `package.json` is not a version. It is a **wish**. What was really installed stands in `package-lock.json`, with a checksum for each package, also for the packages of the packages.
+So `^5.0.0` in `package.json` is not a version. It is a **wish**. What was really installed stands in `package-lock.json`, with a checksum for each package, also for the packages of the packages. It also has the complete **address** of each download (`resolved`), and `npm ci` uses it. So after a move to another registry, the old address is still asked, until you make the lock file new. And a strange server in a changed lock file is a warning sign in a review.
 
 | Command | What it does | Where |
 | --- | --- | --- |
@@ -171,6 +175,8 @@ Useful questions:
 - `npm explain bindings` says why a package is there.
 - `npm outdated` shows newer versions. *Wanted* fits the wish, *Latest* is the newest at all.
 - `npm audit` compares with a list of known weaknesses. `npm audit --omit=dev` looks only at what goes to the server.
+- **The weak package came along with another one,** and nobody repairs that one. `overrides` in `package.json` forces a version: `"overrides": { "qs": "6.17.2" }`. (In Yarn: `resolutions`.) Test it well. It is better to replace the abandoned package.
+- **What stops a build, and what does not:** `npm warn deprecated` and `5 vulnerabilities` are only notes. The **first** line with `error` is the reason. The last line of Docker, `did not complete successfully`, is only the consequence.
 
 ### Three package managers
 
@@ -184,6 +190,8 @@ The lock file tells you which one the project uses. **Never mix them.** If you f
 | Without dev tools | `--omit=dev` | `--prod` | `yarn workspaces focus --production` |
 | Special | Simple | Stores each package only once, uses links. Strict | Version 1 is old. From 2 on, it may work without `node_modules` ("Plug'n'Play") |
 | Settings | `.npmrc` | `pnpm-workspace.yaml`, `.npmrc` for registries | `.yarnrc.yml` |
+
+**Yarn without `node_modules`:** the packages lie as zip files in `.yarn/cache`, and the file `.pnp.cjs` knows where. A normal `node server.js` finds nothing then. Copy both into the image and start with `yarn node server.js`. Or write `nodeLinker: node-modules` into `.yarnrc.yml`, and everything is as usual.
 
 `"packageManager": "pnpm@12.30.1"` in `package.json` fixes the version. The tool **Corepack** reads this line and gets the right one: `corepack enable`. It is a part of Node.js 24, but **not of 26**. There, install it first with `npm install -g corepack`.
 
@@ -248,11 +256,12 @@ Some packages contain not only JavaScript but also a part in C++ or Rust: databa
 | `Error loading shared library ld-linux-x86-64.so.2` | Made for Debian (glibc), runs on Alpine (musl) |
 | `compiled against a different Node.js version` | Made for another version of Node.js |
 | `gyp ERR! find Python` | There is no finished part, so it wants to compile. The slim image has no compiler |
+| `ERR_OSSL_EVP_UNSUPPORTED` | An old build tool (webpack 4) uses a method that Node.js has refused since version 17. For a short time: `NODE_OPTIONS=--openssl-legacy-provider`, only in the build. For good: webpack 5 or Vite |
 | `Could not load the "sharp" module using the linux-x64 runtime` | The part for this system is missing, see below |
 
-**Parts without a script.** `sharp` (pictures) and `esbuild` bring one small package for **each system**, marked as *optional*. npm takes the one that fits. If the lock file was made on a Mac in a wrong way, or if optional packages are left out, the one for Linux is missing, and npm says nothing. The program fails when it loads it. Repair: delete `node_modules` and the lock file, install again, and commit the new one. Or ask for it directly: `npm install --os=linux --cpu=x64 sharp`. A test that starts the finished image once finds this fault before your users do.
+**Parts that come as packages of their own.** `sharp` (pictures) and `esbuild` bring one small package for **each system**, marked as *optional*. npm takes the one that fits. If the lock file was made on a Mac in a wrong way, or if optional packages are left out, the one for Linux is missing, and npm says nothing. The program fails when it loads it. Repair: delete `node_modules` and the lock file, install again, and commit the new one. Or ask for it directly: `npm install --os=linux --cpu=x64 sharp`. A test that starts the finished image once finds this fault before your users do.
 
-The answer is always the same: install **in the image where it will run**, or in one with the same base. For the last error, use `node:24` for the build stage. It has Python and a compiler.
+The answer is always the same: install **in the image where it will run**, or in one with the same base. For `gyp ERR! find Python`, use `node:24` for the build stage. It has Python and a compiler.
 
 ### TypeScript
 
@@ -262,7 +271,7 @@ There are two ways to run it:
 
 | Way | How | Good to know |
 | --- | --- | --- |
-| Translate before | `tsc` writes `dist/*.js`, and `node dist/server.js` runs | The usual way. The settings are in `tsconfig.json`, and `outDir` is the target folder |
+| Translate before | `tsc` writes `dist/*.js`, and `node dist/server.js` runs | The usual way. The settings are in `tsconfig.json`, and `outDir` is the target folder. If suddenly `dist/server.js` is missing and `dist/src/server.js` is there, somebody added a second source folder. Repair `rootDir` and `include` in `tsconfig.json`, not the start command |
 | Direct | `node src/server.ts` | Node.js 24 takes the notes away by itself. It **does not check** them (for this, let the pipeline run `npx tsc --noEmit`: check, but write no files), and it refuses a few parts of the language, such as `enum` |
 
 Since version 7, the TypeScript compiler is a native program, and about ten times faster than before. `ts-node` and `tsx` are older helpers for the direct way.
@@ -654,7 +663,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **One worker that never waits:** [`asyncio`](/programming/python/30-asyncio/) in Python and [`tokio`](/programming/rust/32-tokio/) in Rust have an event loop too. [Go](/programming/go/20-goroutines/) hides it: you write waiting code, and the runtime changes to another task.
+- **One worker that never waits:** [`asyncio`](/programming/python/30-asyncio/) in Python and [`tokio`](/programming/rust/32-tokio/) in Rust have an event loop too. In Python, one normal waiting call such as `requests.get` inside of `async def` stops everybody, also `/health`. [Go](/programming/go/20-goroutines/) hides it: you write waiting code, and the runtime changes to another task.
 - **Wish and lock file:** `go.mod` with `go.sum`, `Cargo.toml` with `Cargo.lock`, `pyproject.toml` with a lock file ([Python](/programming/python/17-environments/)). Maven in [Java](/programming/deploying/04-java-basics/) has fixed versions in the first file already.
 - **Scripts during the installation:** Python packages can run code when they are built, and Rust has `build.rs`. Go refuses this completely.
 

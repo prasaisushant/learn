@@ -113,9 +113,13 @@ Route (app)      Revalidate  Expire
 
 **If a page changes from `○` to `ƒ`,** it costs CPU for every visitor from now on. Compare the table in the pipeline. One small call such as `cookies()` in a common part of the page can change all of them.
 
+**After the update from version 14, the API gets many times more calls?** Since version 15, `fetch` in server code is not kept by default any more. Nothing is broken, but the developers must say what may be kept, and for how long.
+
 **The database during the build:** static pages with data ask for the data **while the image is built**. So `next build` fails if the build machine cannot reach the database. Either the page is made dynamic, or the build gets access. Do not give a build machine the password of the production database.
 
 **A slow `ƒ` page with little CPU?** Often it asks five questions one after the other, although none needs the answer of the one before. This is called a **waterfall**. Five times 200 ms make one second, and more copies do not change it. The developers can ask all at once (`Promise.all`), or send the slow part later.
+
+A worse form: the program calls **its own public address** while it draws a page. Each page then needs a second request to the same pods, through DNS and load balancer. With many visitors, all places are taken by pages that wait for themselves, and the CPU is quiet. In server code, the developers call the function directly, and other services by their internal address, always with a time limit.
 
 ### The standalone server
 
@@ -130,6 +134,8 @@ seg scripts and styles for the browser | not in standalone! | orange
 row public
 seg pictures, robots.txt | not in standalone! | orange
 ```
+
+A project with its **own** `server.js` (for example for WebSockets) is an exception. `standalone` writes its own `server.js` and does not know the other one. Such a program needs the normal way with `node_modules`.
 
 **The two lower parts must be copied by hand.** If you forget them, the page appears, but without styles, without pictures, and no button works. The idea of the makers: these files belong to a CDN. Without a CDN, copy them.
 
@@ -157,6 +163,8 @@ CMD ["node", "server.js"]
 - **`--chown=node:node`**: the server writes regenerated pages into `.next`, so the folder must belong to its user.
 - `NEXT_TELEMETRY_DISABLED=1` switches off the anonymous statistics that go to the makers.
 
+**Uploads into `public/` give 404.** Next.js knows only the files that were there during the build. What users send belongs into a bucket.
+
 **The other way, `output: 'export'`:** makes a folder `out/` with only files, like a normal React page. Then there is no server, no regenerated or dynamic pages, and everything from the page before is valid.
 
 ### Three kinds of variables
@@ -169,7 +177,7 @@ CMD ["node", "server.js"]
 
 So with one image for all stages, a page that shows settings must be dynamic. The developers write `await connection()` before they read the variable.
 
-Files such as `.env.production` are read during the build too. `.dockerignore` should contain `.env*`, or secrets travel into the image. Then the build must get its values in another way: a public one with `--build-arg NEXT_PUBLIC_API_URL=...` and a line `ARG` in the Dockerfile, a secret one with a [secret mount](/programming/deploying/02-container-images/#what-must-stay-out).
+Files such as `.env.production` are read during the build too. `.dockerignore` should contain `.env*`, or secrets travel into the image. A forgotten file is also a quiet danger at run time: a real variable wins over the file, but if the variable is missing, the value from the file is taken without a word. Then the build must get its values in another way: a public one with `--build-arg NEXT_PUBLIC_API_URL=...` and a line `ARG` in the Dockerfile, a secret one with a [secret mount](/programming/deploying/02-container-images/#what-must-stay-out).
 
 ### Several copies
 
@@ -211,6 +219,11 @@ export default {
 
 The last line switches off the additional cache in the memory of each copy. Your part is a Redis and its address as a variable **at run time**, for example `REDIS_URL`. Also ask: what happens if Redis is down? A good handler then draws the page anew, and does not stop. (We have not built this in the lab.)
 
+Two more questions for the developers:
+
+- Is the build number a part of the **keys** in Redis? If not, new pods hand out pages of the old build, and these name JavaScript files that no longer exist.
+- Do they use the directive `'use cache'`? Its entries go through a **second** setting, `cacheHandlers` with an `s`, which needs its own handler.
+
 A **Server Action** (also *Server Function*) is a function on the server that a form in the browser can call directly, without an API written by hand.
 
 ### Security: update this one quickly
@@ -221,16 +234,20 @@ What you take from it:
 
 - Know which services run a framework with **React** Server Components, and in which version. Next.js is the usual one, and React Router can use them too. Nuxt, SvelteKit and Angular do not have them. `npm ls next react` answers it.
 - Have a way to bring an update online in hours, not in weeks.
+
+**A large update** (16 to 17, for example) goes one version at a time. First look which Node.js it needs, and change the base image. Then read which defaults have changed, above all for caching. Compare the build table and test on the test stage. Then let a few visitors in first, with the old image as the way back.
+
 - Normal user, no secrets that are not needed, and rules for outgoing connections make the damage smaller.
-- **A login check only in `proxy.ts`** (called `middleware.ts` before version 16) is not enough. This file runs on the server **before** each page: it sends visitors to another address, adds headers or looks at the login. A slow line in it makes every page slow, and an error in it stops all pages. In March 2025, a header could jump over it (CVE-2025-29927). The check belongs also to the place where the data is read.
+- **A login check only in `proxy.ts`** (called `middleware.ts` before version 16) is not enough. This file runs on the server **before** each page: it sends visitors to another address, adds headers or looks at the login. A slow line in it makes every page slow, and an error in it stops all pages. It also runs for `/login` itself and for `/_next/static`. If these are not left out (`matcher` in its `config`), you get an endless redirect or a login page without styles. In March 2025, a header could jump over it (CVE-2025-29927). The check belongs also to the place where the data is read.
 
 ### Behind nginx
 
 - **Streaming:** Next.js sends the frame of a page first, and slow parts later. nginx collects answers by default and destroys the effect. The header `X-Accel-Buffering: no` from the program, or `proxy_buffering off`, lets it through.
-- **The own address:** the program must know how the visitor calls it. nginx sends it in `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto`. A library for logins wants the public address as a setting too, for example `AUTH_URL=https://shop.example.com`. If the login leads to `http://localhost:3000`, one of these is missing.
+- **The own address:** the program must know how the visitor calls it. nginx passes this on only if you write it: `proxy_set_header Host $host;`, `proxy_set_header X-Forwarded-Host $host;` and `proxy_set_header X-Forwarded-Proto $scheme;`. A library for logins wants the public address as a setting too, for example `AUTH_URL=https://shop.example.com`. If the login leads to `http://localhost:3000`, one of these is missing. The return address of each stage must also be written down at the login provider, letter for letter.
+- **Only a number in the error page:** `digest: "2338476"`. In production, Next.js hides the text of errors from the server, so that no secret gets out. The full error is in the server log, with the same number. Search the logs of all pods.
 - **Under a path:** for `/docs`, the developers set `basePath: '/docs'`, fixed during the build. nginx must pass the path on **unchanged**, and your health check needs it too.
 - **Pictures:** the part `next/image` makes small versions of pictures at run time (`/_next/image?...`). This needs CPU and memory. Cache the results in the CDN. Pictures from other hosts are allowed only if the host stands under `images.remotePatterns` in the configuration (a new build is needed). Never allow all hosts: strangers could use your server for their pictures, or let it fetch internal addresses.
-- **The disk fills up:** each picture in each size becomes a file in `.next/cache`, and so do answers of other services. In Kubernetes, put this folder on an `emptyDir` with a `sizeLimit`, and set an alarm on the disk.
+- **The disk fills up:** each picture in each size becomes a file in `.next/cache`, and so do answers of other services. For the pictures, there is a limit: `images: { maximumDiskCacheSize: 500_000_000 }` (in bytes). Without it, newer versions take up to half of the disk that is free at the start. In Kubernetes, put the folder on an `emptyDir` with a clearly **larger** `sizeLimit`. If the folder grows over this one, Kubernetes does not delete files, it ends the whole pod.
 - `/_next/static/` may be cached for a year. For pages, respect the `Cache-Control` header of Next.js. `s-maxage` in it is only for caches in the middle, such as a CDN.
 
 ### The other frameworks
@@ -406,6 +423,8 @@ A CDN may keep `/` for a year (31,536,000 seconds), `/prices` for 5 seconds, and
 
 **Is a year for `/` not dangerous?** Yes, it is. On the [page before](/programming/deploying/11-react/#caching-the-names-with-the-strange-letters) you learned that a page without a hash in its name must not be kept for long. The year is only for a CDN that is **emptied at each deployment**, as Vercel does it. (`s-maxage` does not count for browsers.) If your CDN is not emptied, let it keep only `/_next/static/`, and no pages.
 
+**Raw text instead of a page?** Many addresses have two answers: the HTML, and the data that Next.js loads when a visitor clicks inside of the site (with the header `RSC` and `?_rsc=...` in the address). If a CDN throws away the question mark part and ignores the header `Vary`, it mixes them. Both must count as a part of the key.
+
 **6. How large is it?**
 
 ```bash
@@ -572,7 +591,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Leaving Vercel?** Do not compare only the bill. Count your hours, and write down what Vercel did for you: CDN, common cache, pictures, a preview for each pull request, old and new version side by side. Rules about where data may lie can also decide.
-- **Edge runtime:** some pages can run in the many cities of a CDN, near the visitor. But this is not the complete Node.js: no native modules, little time and memory, and often no direct connection to a database. And if the database is far away, each question travels there and back. Draw near the data, not near the visitor.
+- **Edge runtime:** in older projects you find `export const runtime = 'edge'`. Such pages run in the many cities of a CDN, near the visitor, but not with the complete Node.js: no native modules, little time and memory, and often no direct connection to a database. Next.js has given this way up (*deprecated*), and the developers should remove the line. The rule behind it stays: draw near the **data**, not near the visitor.
+- **After the answer, such a platform freezes the program.** Work that was only started, such as a mail, is lost without an error. It belongs into a queue, or into `after()` of Next.js.
 - **OpenNext** is a project that runs Next.js on AWS Lambda and Cloudflare. Next.js itself has a common interface for such platforms, the *adapters*.
 - **Memory:** `next build` needs much more than the running server. A pipeline with 2 GB often stops with "heap out of memory" or 137.
 - **Build cache:** if the pipeline keeps `.next/cache` between builds, they get much faster. Never copy this folder into the final image.

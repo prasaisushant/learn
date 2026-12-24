@@ -34,7 +34,7 @@ e1 letter 100,0 "Error message" "exit code 1, 134, 139"
 e2 bad 100,1.6 "SIGKILL" "exit code 137"
 step The program needs more and more memory. | | hi p
 step The runtime (Java, Node.js, .NET) has a limit of its own for the objects of the program. This area is called the **heap**. | p>h "more!" blue | hi h
-step If this limit is reached first, the runtime can still speak. It writes an error with a reason. Java and Node.js then usually end. .NET often goes on, half broken. | h>e1 "out of memory" orange | hi e1
+step If this limit is reached first, the runtime can still speak. It writes an error with a reason. Node.js then ends. Java and .NET often go on, half broken. Java ends only with `-XX:+ExitOnOutOfMemoryError`. | h>e1 "out of memory" orange | hi e1
 step If the limit of the container is reached first, the **kernel** ends the process. The program cannot write a single letter. | p>c>e2 "killed" red | hi e2
 ```
 
@@ -113,6 +113,7 @@ it with `docker ps -a` or `docker inspect`.
 | 0 | Ended normally | A job is done. For a service: it stopped on request |
 | 1 | The program reports an error | A setting is wrong, or an error that nobody handled |
 | 2 | Often a wrong option; in Go, a panic | Read the log. A panic with `nil pointer dereference` is a normal fault in the program, at the start often a missing setting |
+| 101 | A Rust program has *panicked*, its word for giving up | The log names the file and the line |
 | 125 | Docker itself could not start the container | A wrong option of `docker run` |
 | 126 | The file is there but cannot be executed | Missing execute permission |
 | 127 | The program was not found | A typing mistake, or it is not in the image. Or the program is there, but a library is missing: then the message says `error while loading shared libraries` |
@@ -152,6 +153,10 @@ You can pass Java options in the variable `JAVA_TOOL_OPTIONS` and Node.js option
 variables and its command: `docker inspect -f '{{.Config.Env}} {{.Config.Cmd}}' NAME`.
 
 In Java, `-Xmx` is the largest size and `-Xms` the size at the start. If both are equal, the heap never has to grow while guests wait, and you see from the first minute how much memory the service needs. C and Rust are not in the table: they have no garbage collector and no heap limit, and their memory is usually low and flat.
+
+If both `-Xmx` and `MaxRAMPercentage` are set, **`-Xmx` wins**. So if a larger container brings no larger heap, search for a forgotten `-Xmx`. It takes only whole numbers: `-Xmx768m`, not `0.75g`.
+
+**What `GOMEMLIMIT` really does.** Go lets the heap grow to about twice the living data before it cleans. 400 MB of living data can therefore need 800 MB. Near `GOMEMLIMIT`, it cleans earlier and more often, and the CPU rises. But Go never refuses memory. If the living data itself reach the limit of the container, the kernel ends the process. So it helps against waste, not against a leak.
 
 **An old Java in a new cluster.** Newer Linux systems count memory with **cgroup v2**. Java understands it only from 8u372, 11.0.16 or 17 on. An older one does not see the fence, looks at the memory of the whole server and takes a quarter of that. So the same image that ran for years dies with 137 after an update of the **servers**. The repair is a newer patch version of the same Java. As first aid, set `-Xmx` by hand.
 
@@ -227,6 +232,10 @@ all fight for the same small share.
 | Node.js | No, but one process uses about one CPU for its main thread | Number of processes |
 | Python, Ruby, PHP | No | Number of workers in Gunicorn, Puma, PHP-FPM |
 
+**Libraries for numbers** (OpenBLAS, MKL, also inside of Python's NumPy) start one thread for each CPU of the **server**. In a container with 2 CPUs on a server with 64, 64 threads fight for two places. Set `OMP_NUM_THREADS=2` and `OPENBLAS_NUM_THREADS=2`.
+
+**Several worker processes and metrics:** each worker counts for itself, and Prometheus meets another one each time. The numbers jump up and down. The Prometheus library for Python has a mode for this (`PROMETHEUS_MULTIPROC_DIR`). Or run one worker in each pod.
+
 Java has a detail that surprises people: with less than two CPUs or less than about
 1.8 GB, it chooses the simple **Serial** garbage collector, which stops everything while
 it cleans. More on this in [Java troubleshooting](/programming/deploying/06-java-troubleshooting/).
@@ -253,7 +262,7 @@ Four things must be right, and they are the same for each language:
 1. **The signal must arrive.** The program should be process 1, or a small helper must pass the signal on.
 2. **The program must listen to it.** Process 1 has a special right in Linux: the kernel does not end it with SIGTERM if it has no handler for it. So a program that does nothing about SIGTERM simply goes on, until SIGKILL.
 3. **It must finish the open work**, then leave.
-4. **The pause must be long enough.** `docker stop -t 30`, or `terminationGracePeriodSeconds` in Kubernetes.
+4. **The pause must be long enough.** `docker stop -t 30`, or `terminationGracePeriodSeconds` in Kubernetes, or `stop_grace_period: 60s` in a Compose file. A database often needs more than the 10 seconds of Docker.
 
 We measured six ways to start the same small service. The test was `docker stop -t 5`:
 
@@ -315,23 +324,28 @@ three **probes**.
 A container should write its log to **standard output**. Then the same tools work for
 each language: `docker logs`, `kubectl logs`, and collectors such as Loki.
 
-- **One event, one line.** A Java error has 60 lines. A collector that reads line by line makes 60 events of it. With **JSON** as the format, all stay in one. The second way is a rule in the collector, "a new event begins with a date". It breaks as soon as somebody changes the format.
-- **With a level:** `ERROR` is for things that somebody must look at. If everything is an error, nothing is.
+**Do not send logs from Docker directly to a server far away** (`--log-driver fluentd` or `syslog`). If the collector is down, no container starts any more, and a program whose output is full stands still. Better: Docker writes files with a limited size (`json-file` with `max-size`, or `local`), and a separate program sends them on.
+
+- **One event, one line.** A Java error has 60 lines. A collector that reads line by line makes 60 events of it. With **JSON** as the format, all stay in one. The second way is a rule in the collector, "a new event begins with a date". It breaks as soon as somebody changes the format. Lines over 16 KB are cut into pieces by the container runtime. So do not write whole requests into the log, and let the collector join the pieces.
+- **With a level:** `ERROR` is for things that somebody must look at. If everything is an error, nothing is. Logs cost money: switch `DEBUG` off in production, leave out health checks, and keep perhaps each tenth line of good requests. Errors, slow requests and records for the auditor stay complete.
 - **With an ID per request**, so that you can follow one guest through five services. The first service makes the ID. Each one writes it into its log and passes it on in a header, usually `traceparent`. If one service in the middle forgets to pass it on, or a queue lies between them, the chain is broken there.
 - **Without secrets:** no passwords, no tokens, no card numbers. If it has happened: first make the token invalid, because somebody may have it already. Then stop the source, delete or lock the stored logs, and check if the token was used. For the future, let the logging library mask such fields, and never put a token into an address.
-- **Without a buffer:** Python holds output back when it goes to a pipe. `PYTHONUNBUFFERED=1` helps.
+- **Without a buffer:** Python holds output back when it goes to a pipe. `PYTHONUNBUFFERED=1` helps. Java libraries can write in the background (*async appender*). Then the last lines are lost with SIGKILL, and if too much comes, Logback throws `INFO` and below away. Records that must not be lost belong into the database.
+- **With a library that writes at all:** Java prints `No SLF4J providers were found` at the start. SLF4J is only the socket for logging, and nothing is plugged in. **All** lines of the program are thrown away. The developers must add Logback or log4j2.
 
 **An old program writes into a file.** Try these ways in this order:
 
 1. Change the settings of its logging library (Logback and log4j in Java, NLog in .NET) to "console". This is one file, which you can mount from outside. The code stays as it is.
 2. Make a link from the file to the output of process 1. The official nginx image does it: `ln -sf /dev/stdout /var/log/nginx/access.log`.
 3. Start a second container beside it, a **sidecar**, that reads the file from a common volume and prints it. This always works, but it costs memory and care.
+   In Kubernetes, write it as an init container with `restartPolicy: Always`. Then it starts **before** the program and ends **after** it. Normal containers of a pod start and stop at the same moment, in no order. See [helpers in the pod](/programming/deploying/18-kubernetes/#helpers-in-the-pod).
 
 ### Time zone, language and files
 
 Three small things that cost large amounts of time:
 
 - **Time zone:** containers run in UTC. Keep it, also in the logs. If a program must know the local time, set `TZ=Asia/Kathmandu`. Slim images often have no list of time zones. Then install `tzdata`.
+- **Time zones change by law,** and the rules lie in several places. Java brings its **own** copy, Node.js too. The command `date` may already be right and Java still wrong, until you update the JRE in the image and restart. Appointments in the future are best stored as local time together with the name of the zone.
 - **Character set:** without a `LANG` such as `C.UTF-8`, older programs write `?` instead of `é`.
 - **Numbers and dates:** is `1.234` a thousand or a little more than one? That depends on the country, and Java and .NET ask the system for it. On the old server it was Germany, in the container it is neutral or English. `java -XshowSettings:locale -version` shows what Java believes. First aid: `-Duser.language=de -Duser.country=DE` in `JAVA_TOOL_OPTIONS`. The lasting repair is in the code, which should name the country itself.
 - **Temporary files:** a program that writes to its own disk fills the container layer. Use a volume, or `/tmp` with a limit.

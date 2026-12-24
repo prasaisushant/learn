@@ -113,11 +113,13 @@ FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memor
 
 Above it are the last lines of the garbage collector: `Mark-Compact 126.9 -> 126.4 MB`. Before and after are nearly the same, so there was nothing to clean. The exit code is 134, or 139 as process 1.
 
-**The heap is small, but the container is full?** Then look at `external`, a third number that Node.js knows (`process.memoryUsage()`). It is memory **outside** of the heap, mostly for whole files (**Buffers**). It counts for the limit of the container, but not for the heap limit, so the option above does not help. The typical reason: the program loads a video of 300 MB into memory and then sends it. The repair is **streaming**, which passes the file on in small pieces, like water through a pipe. Or let a bucket or CDN deliver large files.
+**The heap is small, but the container is full?** Then look at `external`, a third number that Node.js knows (`process.memoryUsage()`). It is memory **outside** of the heap, mostly for whole files (**Buffers**). It counts for the limit of the container, but not for the heap limit, so the option above does not help. The typical reason: the program loads a video of 300 MB into memory and then sends it. The repair is **streaming**, which passes the file on in small pieces, like water through a pipe. Or let a bucket or CDN deliver large files. For uploads too: the program gives the browser a signed address, and the browser sends the video directly into the bucket. And remember that a file **grows** when it is read: 100 MB of CSV become several hundred MB of objects.
 
 ### Finding a memory leak
 
 A **leak** in JavaScript means: the program still holds things that it does not need any more. The typical places: a list or `Map` at the top of a file, a cache without a limit, listeners that are added again and again.
+
+A quiet relative: `setInterval` starts the next round also if the last one still waits for an answer. If the partner becomes slow, the rounds pile up. The next round should be planned only after the end of the last one, and each call needs a time limit.
 
 ```scene
 title Two photos show what grows
@@ -161,6 +163,7 @@ Usual suspects, also without a profile:
 
 - functions whose name ends in `Sync`: `readFileSync`, `execSync`, `pbkdf2Sync`
 - `JSON.parse` and `JSON.stringify` with many megabytes
+  - Express refuses JSON over 100 KB by itself, with 413. So if nginx allows more and 413 still comes, it is `express.json({ limit: '1mb' })`. Raise it only for the one address that needs it.
 - large lists that are sorted, or PDF files that are made
 - certain regular expressions. Some try more and more ways with each letter, and 50 letters are enough to block the process for minutes. If a visitor can send such a text, this is an attack with a name: **ReDoS** (*regular expression denial of service*). Limit the length of the input, and let the developers use a safe expression.
 
@@ -184,9 +187,16 @@ seg one process in each | the usual way in Kubernetes | green
 
 One process uses about **one CPU** for your code. So a limit of 4 CPUs for one container is mostly wasted: 1 is enough, a bit more helps the garbage collector. Then start more copies.
 
-**PM2** is a manager for Node.js processes on a server without containers. It restarts, starts several copies, and collects logs. In a container, Docker and Kubernetes do all this already. There, PM2 only hides crashes. If you find it in an old Dockerfile, replace `pm2-runtime app.js` with `node app.js`.
+**Node.js has no limit for requests at the same time.** All of them are taken, and the waiting ones fill the memory. Then the pod dies, its guests go to the other pods, and these die too, one after the other (*cascade*). So set a limit: the program answers 503 above a certain number, or the proxy in front limits.
+
+**PM2** is a manager for Node.js processes on a server without containers. It restarts, starts several copies, and collects logs. `pm2 restart` has a short gap. `pm2 reload` in the cluster mode replaces one process after the other. In a container, Docker and Kubernetes do all this already. There, PM2 only hides crashes. If you find it in an old Dockerfile, replace `pm2-runtime app.js` with `node app.js`.
 
 And, as with [.NET](/programming/deploying/08-dotnet-production/#several-copies): what is in the memory of one copy, the others do not know. Sessions belong into Redis.
+
+Two more traps:
+
+- **Metrics jump up and down.** Each worker process counts for itself, and `/metrics` is answered by any of them. Prometheus takes each fall for a restart, and the rate is far too high. Use the cluster mode of the library, or one process for each pod.
+- **Redis is away, and everything hangs.** Many Redis libraries keep the commands in a queue until the connection is back. For a cache this is wrong: switch the queue off, give each command a short time limit, and treat an error as "not in the cache". Then **test it with Redis stopped**.
 
 ### Errors that end the process
 
@@ -198,9 +208,20 @@ A **promise** is an answer that comes later. If the answer is an error, and nobo
 
 The log says `Error: ...` with the place, or `ERR_UNHANDLED_REJECTION`. The right answer is a repair in the code: `await` with `try` and `catch`. The switch `--unhandled-rejections=warn` only hides it.
 
+`ERR_HTTP_HEADERS_SENT` is a fault in the program and not in the proxy: the code answers the same request twice, mostly because a `return` is missing after an error answer.
+
+**In other languages,** the same fault is less hard. This matters when you compare numbers of restarts:
+
+| Language | An error in one request that nobody catches |
+| --- | --- |
+| Java (Spring Boot), .NET (ASP.NET Core), Python, PHP, Ruby | Only this request gets 500 |
+| Go | Only this request. But in a goroutine that the request has started, the whole process ends |
+| Node.js | The whole process ends, if it was in a promise that nobody awaits |
+| C, C++ | The whole process, 139 |
+
 ### A clean stop
 
-`server.close()` takes no new connections, closes the idle ones, and calls you back when the last request is done. Two things often go wrong:
+`server.close()` takes no new connections, closes the idle ones, and calls you back when the last request is done. Three things often go wrong:
 
 - **Nobody calls it.** As process 1, Node.js ignores SIGTERM if there is no handler. Docker waits for 10 seconds and kills.
 - **Something keeps the server open.** `server.close()` waits for running requests, and also for WebSockets, which never end by themselves. Good programs close the WebSockets on their own and set a timer, shorter than the pause before SIGKILL. When it rings, they call `server.closeAllConnections()` and end.
@@ -249,7 +270,7 @@ These names stand in many `package.json` files. **Express** and **Fastify** are 
 | --- | --- |
 | `SELF_SIGNED_CERT_IN_CHAIN`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | Node.js has its **own list** of certificates and ignores the one of the system. `NODE_EXTRA_CA_CERTS=/path/ca.pem` adds yours, or `NODE_OPTIONS=--use-system-ca` uses the list of the system |
 | `HTTPS_PROXY` has no effect | Node.js ignores it by default. `NODE_USE_ENV_PROXY=1` switches it on (24 and newer, and 22 from 22.21 on) |
-| Behind a proxy, all users have the same address | In Express: `app.set('trust proxy', 1)`, in the code |
+| Behind a proxy, all users have the same address | In Express: `app.set('trust proxy', 1)`, in the code. The harmless header `X-Powered-By: Express` goes away with `app.disable('x-powered-by')` |
 
 **Never** set `NODE_TLS_REJECT_UNAUTHORIZED=0`. It switches off every check of every certificate.
 
@@ -314,6 +335,8 @@ rss_mb 171
 loop_delay_max_ms 399
 ```
 
+`loop_delay_max_ms` is high because the photo itself has stopped the program for a moment. The memory (`rss_mb`) has also grown because of it.
+
 One order needs about 1 MB, and it never comes back.
 
 **3. Photo 2, and compare.** `look.sh` prints the six largest groups of a photo. With `2`, it takes the second newest file, so the older one comes first:
@@ -343,7 +366,7 @@ kitchen
      0.5      5495  (object shape)
 ```
 
-(`docker kill -s` only sends a signal. It does not end the program here.) The names in brackets are inner things of the engine. Now compare the two photos line by line. Nearly everything has stayed the same. Only `Line` has grown, from 100,000 to 800,000: 40 receipts with 20,000 lines each. Tell this name to the developers.
+(`docker kill -s` only sends a signal. It does not end the program here.) The names in brackets are inner things of the engine. Now compare the two photos line by line. Nearly everything has stayed the same. Two rows have grown: `Line`, from 100,000 to 800,000 (40 receipts with 20,000 lines each), and `(array)`, the lists that hold these lines. Tell the name `Line` to the developers.
 
 **4. Go on until the end.**
 
@@ -365,7 +388,7 @@ kitchen
 
 The container had 512 MB. The program ended at 128, by its own limit, and could say why.
 
-From the long line, you need only this: `8617 ms` after the start, a large cleaning (`Mark-Compact`) brought the used memory from `126.9` MB to `126.4` MB. The numbers in brackets are what the heap has reserved. `45.30` is how long it took, in milliseconds. You can ignore the rest.
+From the long line, you need only this: `15514 ms` after the start, a large cleaning (`Mark-Compact`) brought the used memory from `127.4` MB to `127.0` MB. The numbers in brackets are what the heap has reserved. `56.71` is how long it took, in milliseconds. You can ignore the rest.
 
 **5. Block the loop, and find the function.** Now with `--cpu-prof`. While somebody makes a report, you ask for `/`:
 
@@ -607,6 +630,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **OpenTelemetry** can be added without a change of the code: `NODE_OPTIONS="--require @opentelemetry/auto-instrumentations-node/register"`. The package must be in the image.
 - **Logs:** `pino` is the usual library, one JSON line for each message. `console.log` with very much text can also block.
 - **`--report-on-fatalerror`** writes a small text report at a crash: versions, memory, the stack. It is much smaller than a snapshot.
+- **`DeprecationWarning`** means: works today, may be gone in a later version. Write a task, and do not silence it. `node --trace-deprecation` shows which file or package calls it.
 - **`--inspect` opens a door:** who reaches port 9229 can run any command in the program. Only on `127.0.0.1`, and over a tunnel.
 
 ## The same idea in other languages

@@ -107,6 +107,8 @@ React alone is a library. The tool around it decides what you must operate:
 | `react-router` with a file `react-router.config.ts` | Can be both. `ssr: false` means files only | Look into the file |
 | `astro` | Files by default, a server if an adapter is installed | Look at `astro.config.mjs` |
 
+`digital envelope routines::unsupported` in an old project is the fault `ERR_OSSL_EVP_UNSUPPORTED` from [page 09](/programming/deploying/09-nodejs-basics/): an old webpack with a new Node.js.
+
 **The same for the other libraries:**
 
 | Library | Tool | Command | Result |
@@ -119,6 +121,12 @@ React alone is a library. The tool around it decides what you must operate:
 For you, they are the same thing: a build, then files. Only the folder of Angular surprises, with its extra `browser`.
 
 `npm run dev` starts a **development server**. It is for one person on a laptop: slow, without protection, without caching. Never in production.
+
+`vite preview` shows the finished `dist/`, but only for a quick look on the laptop. It is not a server for production either.
+
+:::caution[A green build with type errors]
+Vite only **removes** the types of TypeScript, and never checks them. The pipeline needs a step of its own: `npx tsc --noEmit` (Vue: `vue-tsc`, Svelte: `svelte-check`).
+:::
 
 ### The result of the build
 
@@ -149,7 +157,7 @@ step The guest presses F5. Now the browser does ask the server. | b>s "/menu" or
 step There is no file with the name `menu`. | s>b "404" red | hi b
 ```
 
-The solution is called the **SPA fallback**: if there is no such file, send `index.html`. The program looks at the address and draws the right page.
+The solution is called the **SPA fallback**: if there is no such file, send `index.html`. (Old programs with a `#` in the address, such as `/#/orders/17`, do not need it. The browser never sends the part after `#`.) The program looks at the address and draws the right page.
 
 ```nginx
 location / {
@@ -174,6 +182,8 @@ A browser keeps files, to be fast. How long, the server says in the header `Cach
 
 **The white page after an update.** A guest opened the page yesterday. Today you deploy. He clicks "Menu", and his old program asks for `Menu-BNdIUDjq.js`. This file has disappeared with the old container:
 
+**A rare trap with nginx:** it makes the mark for "still the same?" (the *ETag*) from the time and the size of the file, not from the content. If your build gives all files one fixed time, a new `index.html` of the same size counts as the old one. Then send `no-store` for this one file.
+
 `Failed to fetch dynamically imported module`
 
 Three ways to help, and the first two fit together:
@@ -184,18 +194,20 @@ Three ways to help, and the first two fit together:
    COPY --from=registry.example.com/guest:previous /usr/share/nginx/html/assets /usr/share/nginx/html/assets
    ```
 
-   The pipeline gives the running version the name `previous` before it builds. Since each file has its hash in the name, old and new ones do not disturb each other. The folder grows with each release, so begin again from zero now and then, or use a bucket if you deliver often.
-2. The program catches this error and loads the page again. The developers must write this.
+   The pipeline gives the running version the name `previous` before it builds. Since each file has its hash in the name, old and new ones do not disturb each other. The folder grows with each release, so begin again from zero now and then, or use a bucket if you deliver often. Before the very first release, `previous` does not exist, and the build stops with `not found`. Give any version this tag once by hand.
+2. The program catches this error and loads the page again. The developers must write this, with **one** try only. If the file is really missing, the page would otherwise load itself again for ever.
 3. In a rolling update with several copies: first the files, then `index.html`. If old and new containers answer in turn, a new `index.html` can meet an old container without the new files.
 
 **Two caches that a rollback does not reach:**
 
 - **A CDN also keeps errors.** If somebody asks for a new file ten seconds too early, the CDN may remember the 404 for minutes, for everybody. Delete this address from the CDN now, and set the time for errors to a few seconds.
-- **A service worker** is a small script that stays **in the browser** and answers from its own store, even without a network. Web pages that you can install like an app have one. If it is wrong, neither the CDN nor your old version helps, because the browser does not ask you any more. The way out: deliver a new worker under **the same name** (mostly `sw.js`) that empties the store. For the future: `no-cache` for `sw.js`. And ask each team if they use one.
+- **A service worker** is a small script that stays **in the browser** and answers from its own store, even without a network. Web pages that you can install like an app have one. If it is wrong, neither the CDN nor your old version helps, because the browser does not ask you for the pages any more. Only for the file of the worker itself, it still asks. This is the way out: deliver a new worker under **the same name** (mostly `sw.js`) that empties the store. For the future: `no-cache` for `sw.js`. And ask each team if they use one.
 
 ### Settings: the finished file
 
 `import.meta.env.VITE_API_URL` in the code is **replaced by its value during the build**. After that, there is no variable any more. `docker run -e VITE_API_URL=...` changes nothing.
+
+If the variable is missing in the build, no error appears: the word `undefined` is then a part of the addresses. Let the pipeline stop if a required one is empty.
 
 | Tool | Which variables get into the files? |
 | --- | --- |
@@ -205,6 +217,8 @@ Three ways to help, and the first two fit together:
 | Angular | No variables, but files `environment.*.ts` |
 
 The prefix is a warning sign: **"this will be public"**. A developer who gives a password this prefix "because otherwise it does not work" has published it.
+
+**Angular** builds for production if you say nothing. For the test stage, you must name it: `ng build --configuration staging`. In `angular.json`, the entry `fileReplacements` of this configuration exchanges the environment file. If it is missing, your test page writes into the **production** API.
 
 So how can one image serve test and production?
 
@@ -224,9 +238,17 @@ location /api/ {
 
 The slash at the end of `proxy_pass` cuts off `/api`: from `/api/menu` becomes `/menu`. The address behind it may differ in test and production. In the lab, it comes from a variable.
 
-**CORS**: a browser refuses by default that a page of `shop.example.com` reads answers of `api.example.com`. The API must allow it with a header. If page and API share one host, the problem does not exist.
+**`host not found in upstream "api"`,** and nginx does not start: it looks up this name once, at the start. If the Service of the API does not exist yet, nginx ends. Create the Service first, or let the ingress send `/api` to the API directly.
+
+**CORS**: a browser refuses by default that a page of `shop.example.com` reads answers of `api.example.com`. The API must allow it with a header. If page and API have the same **origin**, the problem does not exist. The origin is three things together: scheme, name and port. `http` instead of `https`, or port 8443, is already another one. The path does not count.
 
 If cookies go along, the header must name the page **exactly**: `Access-Control-Allow-Origin: https://shop.example.com`, together with `Access-Control-Allow-Credentials: true` and `Vary: Origin`. A star is then forbidden. Take care with APIs that simply send back whatever origin asks: then every page on the internet may read the data of your users who are logged in. A fixed list belongs there.
+
+Three more things that belong to it:
+
+- **The cookie does not come along.** Cookies with `SameSite=Lax` or `Strict` are not sent with such calls from a page of another company domain. Then you need `SameSite=None; Secure`.
+- **The script cannot read a header of the answer,** although you see it in the browser tools. Release it: `Access-Control-Expose-Headers: X-Total-Count`.
+- **The header is there twice,** because both the API and the ingress set it. The browser refuses this. Set CORS in one place only.
 
 ### Under a path
 
@@ -235,10 +257,16 @@ If the page is not at `/` but at `/guest/`, the build must know it, because the 
 Two more things must know the path. The part of the program that reads the address, the **router**, needs the same prefix (`basename="/guest"` in React Router). Otherwise the files load, but no page fits. And the web server needs the fallback for this path, with the files in a folder `guest`:
 
 ```nginx
+location /guest/assets/ {
+    try_files $uri =404;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+}
 location /guest/ {
     try_files $uri /guest/index.html;
 }
 ```
+
+The first block is important. The rule for `/assets/` from above does not fit here, because the scripts are now at `/guest/assets/`. Without this block, a missing script would get `index.html` again. nginx takes the block with the **longest** fitting beginning.
 
 ### Where to put it?
 
@@ -252,7 +280,9 @@ A **CDN** (*content delivery network*) keeps copies in many cities, near the use
 
 **A surprise with S3:** for a missing file, a private bucket answers **403**, not 404. It says "you may not know if this exists". Many people then set in CloudFront: "for 403 and 404, send `/index.html` with status 200". This is a fallback, but it also covers missing scripts and errors of the API. Better is a small CloudFront Function that changes only the addresses of pages.
 
-**nginx in a strict cluster:** Kubernetes often demands a normal user and a read-only file system. nginx still wants to write its process number and some temporary files. So either take the image `nginxinc/nginx-unprivileged`, which writes only into `/tmp` and listens on 8080, or give the folders `/var/cache/nginx`, `/run` and `/tmp` an empty writable volume (`emptyDir`). A normal user cannot open port 80, so use 8080 in the container, in the checks and as the target of the Service.
+**nginx in a strict cluster:** Kubernetes often demands a normal user and a read-only file system. nginx still wants to write its process number and some temporary files. So either take the image `nginxinc/nginx-unprivileged`, which writes only into `/tmp` and listens on 8080, or give the folders `/var/cache/nginx`, `/run` and `/tmp` an empty writable volume (`emptyDir`). Whether a normal user may open port 80 depends on the cluster (Docker allows it, others do not). So use 8080 in the container, in the checks and as the target of the Service.
+
+Scripts at the start need a writable place too. Our `40-config.sh` writes `config.js` into the folder of the page, and templates are written into `/etc/nginx/conf.d`. In a strict cluster, neither works. Mount `config.js` from a ConfigMap instead, and give `/etc/nginx/conf.d` an `emptyDir` if you use templates.
 
 ### Headers that protect
 
@@ -268,13 +298,17 @@ Content-Security-Policy: default-src 'self'; connect-src 'self' https://api.exam
 | `connect-src` | Which APIs the program may call |
 | `img-src`, `style-src`, `script-src` | Pictures, styles, scripts |
 
-A script that stands directly **in** the HTML (*inline*) is then blocked. The simplest repair is to move it into a file of its own. Or put its hash into the rule (`'sha256-...'`), and calculate it again after each change.
+A script that stands directly **in** the HTML (*inline*) is then blocked. The simplest repair is to move it into a file of its own. Or put its hash into the rule (`'sha256-...'`), and calculate it again after each change. You may also read of a *nonce*: a random value in the header and in the tag, new for **every** answer. This needs a server that makes each page. For finished files on a bucket, take the hash.
+
+**Who may show your page in a frame?** Attackers lay an invisible copy of your page over their own, and the visitor clicks in yours without knowing (*clickjacking*). `X-Frame-Options: DENY` forbids it. If one partner may do it, use the CSP: `frame-ancestors 'self' https://portal.partner.example`, and remove `X-Frame-Options`, which cannot name a partner.
 
 A script of another company has all rights of your page. `<script src="..." integrity="sha384-..." crossorigin="anonymous">` lets the browser refuse the file if its content has changed. This is called **Subresource Integrity**. If the company changes its file often, keep a checked copy on your own server.
 
-How to introduce a CSP without breaking the page? Begin with `Content-Security-Policy-Report-Only`, which only reports. The developers must help: some libraries need exceptions.
+How to introduce a CSP without breaking the page? Begin with `Content-Security-Policy-Report-Only`, which only reports. The developers must help: some libraries need exceptions. If one wants `'unsafe-eval'`, ask first whether it can be built in another way (Vue: compile the templates in the build), because this weakens the rule for the whole page. And set the CSP in one place only: with two headers, a file must be allowed by **both**.
 
 A trap in nginx: `add_header` in a `location` **removes** all `add_header` lines of the level above. If you set security headers in `server` and a cache header in `location`, the security headers are gone there.
+
+A second one: without the word `always` at the end, nginx leaves the header out in error answers (4xx, 5xx). So a simple 502 of the API looks like a CORS error in the browser. Read the status in the log first.
 
 ## Worked example
 
@@ -646,7 +680,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Errors happen on the phones,** and your server log is empty. A tool such as Sentry collects them in the browser and sends them to you.
-- **"Core Web Vitals"** are measurements of how fast a page feels to real users. The size of the JavaScript is the largest factor. Some teams stop the pipeline if the main file grows over a limit.
+- **An old browser shows a white page after an update of the tools:** `Unexpected token`. The build has a target, the oldest browsers it writes for (`build.target` in Vite, `browserslist` elsewhere). A new version of the tool can raise it. Even Sentry does not start there, so nobody tells you. Fix the target, and test the oldest browser that you support.
+- **"Core Web Vitals"** are measurements of how fast a page feels to real users. Good values: the largest part is visible after 2.5 seconds (LCP), an answer to a click after 200 ms (INP), and almost nothing jumps (CLS up to 0.1). The size of the JavaScript is the largest factor. Some teams stop the pipeline if the main file grows over a limit.
 - **Scan for secrets** in `dist/`, not only in the source code.
 
 ## The same idea in other languages

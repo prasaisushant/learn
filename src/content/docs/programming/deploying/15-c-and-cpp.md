@@ -106,7 +106,7 @@ scale: main.o libweigh.so
 | Command | What it does |
 | --- | --- |
 | `make` | Builds the first target |
-| `make -j4` | Four commands at the same time |
+| `make -j4` | Four commands at the same time. If a build fails only **with** `-j`, a line in the Makefile forgets to name a file that it needs, and the order is luck. Building without `-j` helps until it is repaired |
 | `make CC=clang CFLAGS="-O2 -g"` | Sets variables of the file from outside |
 | `make install DESTDIR=/out` | Copies the result, but below the folder `/out`. Perfect for a build stage |
 | `make clean` | Deletes the results |
@@ -117,11 +117,11 @@ The options of the compiler that you meet most often:
 | --- | --- |
 | `-c` | Only compile, do not link |
 | `-o NAME` | Name of the result |
-| `-O2` | Make it fast. `-O0` is without that, for developers |
+| `-O2` | Make it fast. `-O0` is without that, for developers. If a program works with `-O0` and calculates wrongly with `-O2`, it is nearly always a hidden fault in the code, not the compiler |
 | `-g` | Add the names and line numbers for debugging. Does not make it slower |
 | `-I PATH` | Search for header files (`.h`) here too |
 | `-L PATH`, `-lNAME` | Search for libraries here, and use `libNAME.so` |
-| `-Wall -Wextra` | Show many warnings |
+| `-Wall -Wextra` | Show many warnings. With `-Werror`, each warning stops the build. A newer compiler has new warnings, so old code suddenly fails after a new build image. For now, take the old image or `-Wno-error=NAME`, and repair the code later |
 
 ### configure, CMake, Meson
 
@@ -142,6 +142,8 @@ CMake without `CMAKE_BUILD_TYPE` often builds without `-O2`. The program works, 
 | `RelWithDebInfo` | Yes | Yes | **Services**, where you want to explain a crash |
 
 **CMake remembers its answers** in `build/CMakeCache.txt`: the compiler, the paths, the options. After a change of the system, it still uses the old ones. So if something is strange, delete the folder `build`, or use `cmake --fresh -B build`. Be careful with a pipeline that keeps this folder between two runs.
+
+The tests of a CMake project run with `ctest --test-dir build --output-on-failure`. The command ends with a code other than 0 if one of them fails, so the pipeline stops.
 
 **How does a build find a library?** Often with **pkg-config**. Each `-dev` package brings a small file `NAME.pc` with the right options, and pkg-config prints them:
 
@@ -165,6 +167,8 @@ libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f6fead21000)
 ```
 
 (The number at the end is the address in the memory, not interesting here.) Use `ldd` only with programs that you trust. For others, `objdump -p FILE | grep NEEDED` only reads the file.
+
+**What `ldd` does not show:** a program can load a library later, while it runs (*plug-ins*, for example for picture formats). If it is missing, the fault comes only at the first use. So try each function once in the finished image. `LD_DEBUG=libs ./NAME` prints each library that is searched.
 
 The loader searches in this order:
 
@@ -233,11 +237,13 @@ With `-static`, the libraries are copied into the program. It then runs on every
 | Security update of a library | New base image, done | **The program must be built again** |
 | Runs on | Systems with the same or newer glibc | Everywhere |
 
-With glibc, static programs have limits: looking up host names can fail. For this, people use **musl** (Alpine), which is made for it. But musl is another library, not a small glibc: its memory management is slower with many threads, each thread gets a much smaller stack (128 KB instead of usually 8 MB), and it asks the DNS servers in a different way. A program that crashes or is slow **only on Alpine** is usually one of these three.
+With glibc, static programs have limits: looking up host names can fail. For this, people use **musl** (Alpine), which is made for it. (It asks only `/etc/hosts` and DNS. Who gets user names or host names from LDAP needs glibc.) But musl is another library, not a small glibc: its memory management is slower with many threads, each thread gets a much smaller stack (128 KB instead of usually 8 MB), and it asks the DNS servers in a different way. A program that crashes or is slow **only on Alpine** is usually one of these three.
+
+**The memory stays high, and there is no leak?** With many threads, glibc keeps several stores of free memory and gives them back late. `MALLOC_ARENA_MAX=2` limits their number. Test the speed after it.
 
 ### Another processor
 
-A program for ARM can be built on an Intel computer in two ways. **Emulation:** `docker build --platform linux/arm64` pretends to be the other processor. Nothing must be changed, but it is many times slower. **Cross compiling:** a special compiler such as `aarch64-linux-gnu-gcc` runs at full speed on your processor and writes for the other one. It also needs all libraries and header files for ARM. For large projects, a real ARM machine in the pipeline is the simplest.
+A program for ARM can be built on an Intel computer in two ways. **Emulation:** `docker build --platform linux/arm64` pretends to be the other processor. The project needs no change, but the emulator must be [installed once](/programming/deploying/02-container-images/), but it is many times slower. **Cross compiling:** a special compiler such as `aarch64-linux-gnu-gcc` runs at full speed on your processor and writes for the other one. It also needs all libraries and header files for ARM. For large projects, a real ARM machine in the pipeline is the simplest.
 
 ### When it crashes: 139
 
@@ -254,7 +260,9 @@ What the developers need is a **core dump**: a picture of the memory at the mome
 
 1. Allow it: `ulimit -c unlimited`, or `docker run --ulimit core=-1`.
 2. Find it: `cat /proc/sys/kernel/core_pattern` **of the host** says where it goes. With systemd, `coredumpctl list` and `coredumpctl info` show it.
-3. Read it with the debugger GDB: `gdb ./scale core`, then `bt` (*backtrace*, the list of functions, the last one first).
+3. Read it with the debugger GDB: `gdb ./scale core`, then `bt` (*backtrace*, the list of functions, the last one first). In `this=0x0`, the `0x0` is an empty address: the program wanted to use something that does not exist.
+
+**The program hangs and does not crash?** Then look into the running one: `gdb -p PID -batch -ex 'thread apply all bt'` prints the stacks of **all** threads. If several stand in `pthread_mutex_lock`, each one waits for a lock that another one holds (*deadlock*).
 
 **And in a container?** `core_pattern` belongs to the host, and all containers share it. Look at its first letter:
 
@@ -270,7 +278,9 @@ This only shows names and lines if the program was built with `-g`. Many keep th
 
 A core dump contains the memory, so also **passwords**.
 
-A second way needs no core dump: the developers build a test version with **AddressSanitizer** (`-fsanitize=address`). It is about two times slower, and names the exact line. You try it in the lab.
+A second way needs no core dump, but a new build: the developers build a test version with **AddressSanitizer** (`-fsanitize=address`). It is about two times slower, and names the exact line. You try it in the lab.
+
+You read its report in blocks: the first one says who used the memory wrongly, `freed by thread` who had given it back, `previously allocated by` who had asked for it. Such a find stops the release, even if all normal tests are green. For faults between threads, there is `-fsanitize=thread`, in a test version of its own. If you cannot build again, take **Valgrind**. It works with the finished program, but 10 to 50 times slower.
 
 ### Safety
 
@@ -477,7 +487,7 @@ Segmentation fault (core dumped)
 
 `-q` and `-batch` mean "no greeting, and end when you are ready". `-ex bt` runs the command `bt`. Line `#0` is the place of the crash, inside of the C library. `??` stands there because we have no names for this library. Below it is the way to it: `weigh` in line 6, called by `main` in line 7. It is the same result as before, but from a normal program and after the crash. (GDB shows the line `#0` twice, once as a greeting.)
 
-**No file `core`?** Then your host gives dumps to another program. `cat /proc/sys/kernel/core_pattern` begins with `|`, as on every Ubuntu desktop. You get the same lines if GDB starts the program itself:
+**No file `core`?** First look with `ls core*`. Many systems put the process number into the name, for example `core.7`. Then use this name in the next command. If there is none at all, your host gives dumps to another program. `cat /proc/sys/kernel/core_pattern` begins with `|`, as on every Ubuntu desktop. You get the same lines if GDB starts the program itself:
 
 ```bash
 IMAGE=scale-gdb ../gcc.sh env LD_LIBRARY_PATH=. gdb -q -batch -ex run -ex bt scale 2>&1 | grep '^#'
@@ -652,7 +662,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Copying `libc.so.6`** from another system.
 - **`LD_LIBRARY_PATH` as a permanent setting** for the whole server.
 - **Reading the last error of a long build.** The first one is the reason.
-- **Build stage and last stage with different versions** of the system.
+- **Build stage and last stage with different versions** of the system. The number in a package name such as `libicu72` or `libssl3` belongs to the library, and the next Debian has another one (`libicu76`). So after a change of the base image, the old name does not exist. Search the new one: `apt-cache search libicu`.
 - **`curl ... | sh` and `make install` on a server.** No package manager knows these files, and nobody updates them. Build a package or an image.
 
 ## In production

@@ -42,7 +42,7 @@ The whole course on one page, for looking up. The reasons are in the lessons.
 
 | Port | Who |
 | --- | --- |
-| 8080 | Spring Boot, Tomcat, .NET (since version 8) |
+| 8080 | Spring Boot, Tomcat, .NET in the images of Microsoft (since version 8; without the image it is 5000) |
 | 3000 | Next.js, Rails, many Node.js programs |
 | 9000 | PHP-FPM. It speaks FastCGI and not HTTP, so `curl` gets no answer |
 | 8000 | Python (Django, Gunicorn, Uvicorn) |

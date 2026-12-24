@@ -150,14 +150,18 @@ Three rules:
 2. A jar carries the version number of its build: 52 is Java 8, 55 is 11, 61 is 17, 65 is 21, 69 is 25. That is the Java version plus 44.
 3. A jump over many versions can still break an old program, because internal parts were locked or removed. The largest steps are 8 to 11 and 11 to 17. Typical signs are `InaccessibleObjectException` and `NoClassDefFoundError: javax/xml/bind`. Newer versions of the libraries are the usual repair.
 
+**`javax.xml.bind` is gone.** Until Java 10, some large libraries (JAXB, JAX-WS) were part of Java. Since 11, the developers must add them like any other library: `jakarta.xml.bind-api` and `jaxb-runtime`, both in version **2.3**. From 3.0 on, the names inside begin with `jakarta`, and old code does not find them.
+
 **Before you raise the version**, look at these four places:
 
 | What changes | How you see it | What to do |
 | --- | --- | --- |
 | Old options are gone | `Unrecognized VM option 'UseConcMarkSweepGC'`, and Java does not start at all | Test your real options with the new image first: `java YOUR_OPTIONS -version` |
 | Internal parts are locked | `InaccessibleObjectException: ... module java.base does not "opens java.lang"` | A newer library. As first aid, open the door with the names from the message: `--add-opens java.base/java.lang=ALL-UNNAMED` |
-| Since Java 18, text files are read as UTF-8 | `Ã©` instead of `é` in old files from Windows | `-Dfile.encoding=COMPAT` for now, later name the character set in the code |
+| Since Java 18, text files are read as UTF-8 | `�` instead of `é` in old files from Windows | On the old Windows server, `-Dfile.encoding=COMPAT` for now. In a Linux container, it does **not** help. Convert the files: `iconv -f WINDOWS-1252 -t UTF-8 old.txt > new.txt`. Later name the character set in the code |
 | A library was built for a newer Java than yours | `UnsupportedClassVersionError` | Look at the number of a class: `javap -v Orders.class \| grep major`. The highest number of all libraries decides |
+| Lombok, a helper that works **inside** of the compiler, is too old for the new JDK | `NoSuchFieldError` in `com.sun.tools.javac` during the build | A newer Lombok. The source code is fine |
+| Somebody used unfinished parts of the language | `Preview features are not enabled`, or a class number that ends with `.65535` | Start with `--enable-preview` on **exactly** the same version. Not for production |
 
 For developers who build **for** an older Java, there is one right switch: `--release 17` (in Maven `maven.compiler.release`). The older pair `-source` and `-target` changes only the number in the file. The program can then still use methods that the old Java does not have, and fails there with `NoSuchMethodError`.
 
@@ -247,6 +251,7 @@ Two errors sound alike:
 
 - `ClassNotFoundException`: the program asked for a class **by its name** as a text, and it is not there. Often your main class, or a **driver** for a database: a library that speaks the language of one database, for example PostgreSQL.
 - `NoClassDefFoundError`: the class was there during the build and is missing now.
+- `NoClassDefFoundError: Could not initialize class X`: a trap. The class **is** there, but its start code failed when it was used first. The real reason stands only once in the log, much earlier, as `ExceptionInInitializerError`. Often it is a missing setting, file or library of the system.
 
 A third one, `NoSuchMethodError`, means: the class is there, but in **another version** than in the
 build. Two versions of one library are on the class path, and the first one wins. `mvn dependency:tree`
@@ -258,6 +263,8 @@ shows who brought which.
 - **Gradle** takes the **newest** one. `gradle dependencyInsight --dependency gson` explains why.
 
 The developers can fix the version in a section `dependencyManagement`, or leave one out with an `exclusion`. If you copy jars into `lib/` by hand, nobody decides. Then the order of `lib/*` counts, which can differ from server to server. `-Xlog:class+load` shows from which jar each class really came.
+
+A **BOM** (*bill of materials*) is a `pom.xml` that contains nothing but a list of versions that fit together. Spring Boot has one. A project that imports it names its libraries without a version, and an update is one changed line.
 
 ### Maven
 
@@ -273,6 +280,8 @@ folder orders/
   folder src/test/java | the tests, not packed
   folder target/ | the result. Never commit it
     parcel orders-1.4.0.jar | artifactId-version.jar
+    parcel orders-1.4.0-sources.jar | source text, only for developers
+
 ```
 
 Three names identify each project and each library in the world, together called
@@ -316,7 +325,7 @@ step It packs the bytecode into a jar. Done. | m>j "pack" green | hi j
 | Command | What it does |
 | --- | --- |
 | `mvn package` | Compile, test, and make the jar in `target/`. This is the one that you need |
-| `mvn verify` | The same, plus slower tests. Common in pipelines |
+| `mvn verify` | The same, plus slower tests. Common in pipelines. Test classes with a name such as `StockIT` run only here, and only if the plugin *Failsafe* is in the `pom.xml` |
 | `mvn install` | Also copies the result into the folder `~/.m2` of **your computer**, for your other projects |
 | `mvn deploy` | Uploads the jar to a registry for **libraries**. It does not deploy to a server! |
 | `mvn clean package` | Deletes `target/` first |
@@ -333,7 +342,7 @@ For daily work, these three options are enough: `-B`, `-ntp` and `-DskipTests`. 
 | `-DskipTests` | Compiles the tests but does not run them. (`-Dmaven.test.skip=true` does not even compile them) |
 | `-q` / `-X` | Quiet / very talkative |
 | `-P NAME` | Switches on a **profile**, a named variation in `pom.xml` |
-| `-pl MODULE -am` | Builds one module of a larger project, and what it needs |
+| `-pl MODULE -am` | Builds one module of a larger project, and what it needs. With `-amd` also the modules that depend on it |
 | `-o` | *Offline*, uses only what is already downloaded |
 
 Downloads go to `~/.m2/repository`. The file `~/.m2/settings.xml` holds the addresses and passwords
@@ -343,6 +352,8 @@ machine, never into Git.
 Three things go wrong with it again and again:
 
 - **`401 Unauthorized` although the password is right.** Each `<server>` in this file has an `<id>`. It must be **exactly** the id of the repository, which stands in the error message, for example `acme-releases`. Otherwise Maven does not send the login at all.
+- **It worked yesterday, and today the library is "not found", also after the repair.** Maven remembers failed downloads: `This failure was cached in the local repository`. `mvn -U` makes it ask again.
+- **`Could not find artifact ... in central`:** Maven has asked only the public server. Your company registry is missing in this file. Often it is about the **parent**: a `pom.xml` can inherit versions and settings from another one (`<parent>`), and this one must be downloaded too.
 - **In a pipeline**, the file is at another place: `mvn -s settings.xml package`. Let the password in it come from a variable: `<password>${env.REPO_PASSWORD}</password>`.
 - **Behind a proxy**, Java and Maven ignore `HTTP_PROXY` and `HTTPS_PROXY`. Maven has its own `<proxies>` in `settings.xml`. For any Java program it is `-Dhttps.proxyHost=proxy.example.com -Dhttps.proxyPort=3128`.
 
@@ -351,11 +362,15 @@ Three things go wrong with it again and again:
 **A dangerous version:** a version that ends with `-SNAPSHOT` means "still in work". Today's
 `1.5.0-SNAPSHOT` can be another file than yesterday's. Never release with one.
 
+The other way round, a registry for releases refuses a second upload of the same number (400 or 409). This is right. Take a new number.
+
 ### Gradle
 
 Gradle does the same with a program instead of a description. The file is
 `build.gradle` (language Groovy) or `build.gradle.kts` (language Kotlin). It is more flexible and usually faster,
 because it repeats only what has changed. Android uses it.
+
+A file `gradle/libs.versions.toml` is a central list of all libraries and versions. If it exists, raise the version **there**, and not in `build.gradle`.
 
 | | Maven | Gradle |
 | --- | --- | --- |
@@ -369,9 +384,13 @@ because it repeats only what has changed. Android uses it.
 
 In the output of Gradle, `UP-TO-DATE` behind a task means "nothing has changed, I do nothing", and `FROM-CACHE` means "I have taken the finished result from the cache".
 
+`FROM-CACHE` can be wrong: Gradle knows only the inputs that the build script has *declared*. If it reads a variable without declaring it, you get the old result. `gradle build --rerun-tasks --no-build-cache` shows if this is the reason.
+
 **Two jars in one folder.** With Spring Boot, `build/libs/` holds `shop-1.0.jar`, which you want, and `shop-1.0-plain.jar`, which has only your own classes and cannot start alone. So `COPY build/libs/*.jar app.jar` finds two files and fails. Write the full name, or let the developers switch off the task `jar`.
 
 **`Unsupported class file major version 69`** at the very beginning of a build is a message about Gradle, not about your code. Each Gradle can run only on Java versions that it knows. Raise the version of Gradle, or run it with an older JDK.
+
+**`Cannot find a Java installation on your machine matching ...`** The project asks for a certain JDK for compiling (a *toolchain*), independent of the one that runs Gradle. Install this version in the build image.
 
 ### The wrapper: always the right build tool
 
@@ -384,6 +403,8 @@ checksum (`distributionSha256Sum`), so that nobody can give you a changed tool. 
 `Permission denied`, the script has lost its execute permission: `git update-index --chmod=+x gradlew` repairs it in Git.
 
 Our order project has a wrapper. In the lab, you will see it bring its own Maven.
+
+All files of the wrapper belong into Git, also the small `gradle/wrapper/gradle-wrapper.jar`. A rule `*.jar` in `.gitignore` often leaves it out, and then `gradlew` says `Could not find or load main class org.gradle.wrapper.GradleWrapperMain`. In a closed network, change the line `distributionUrl` to your own server. The jar is a program too, so check it: for GitHub there is the action `gradle/actions/wrapper-validation`.
 
 ### A good image
 
@@ -411,6 +432,7 @@ What is special for Java:
 - `dependency:copy-dependencies` puts the libraries into a folder. `-DincludeScope=runtime` leaves out those for tests.
 - The libraries are copied **before** the program, so they get their own layer.
 - `JAVA_TOOL_OPTIONS` is read by each JVM. It prints the line `Picked up JAVA_TOOL_OPTIONS: ...` at the start. That is a note, not an error. If the same option also stands in the command, the **command wins**. And "each JVM" means the tools too: `keytool` or `jcmd` in this container read the variable as well.
+- `JAVA_OPTS` is **not** read by Java. Only some start scripts use it, for example the one of Tomcat. With `ENTRYPOINT ["java", ...]`, it does nothing, without any message.
 - The JRE image has no compiler and no `jcmd`. For repair, you need the tools of the JDK. [Java troubleshooting](/programming/deploying/06-java-troubleshooting/) shows how to get them into a running container.
 
 **Even smaller:** the standard library of Java is cut into about 70 parts, called **modules**. `java.base` is always needed, `java.sql` talks to databases, `java.desktop` draws windows. A service needs only a few.
@@ -425,7 +447,7 @@ jlink --add-modules java.base,java.sql,jdk.httpserver --strip-debug --no-header-
 | --- | --- |
 | `--print-module-deps` | Print only the list of modules, in the form that `--add-modules` wants |
 | `--ignore-missing-deps` | Go on if a library mentions a class that is not there |
-| `--multi-release 25` | Some jars hold variants for several Java versions. Look at the one for 25 |
+| `--multi-release 25` | Some jars hold variants for several Java versions. Look at the one for 25. (They lie in `META-INF/versions/25`, and an older Java simply ignores them) |
 | `--strip-debug`, `--no-header-files`, `--no-man-pages` | Leave out debug information, headers and manuals |
 | `--compress zip-6` | Pack the rest, level 6 of 9 |
 | `--output /opt/jre` | The folder for the new JRE |
@@ -449,6 +471,8 @@ CMD ["/opt/jre/bin/java", "-cp", "orders.jar:lib/*", "cafe.Orders"]
 
 We built it: the image has 195 MB instead of 476 MB, and it answers. The danger:
 `jdeps` does not see classes that are loaded by name. So test the result well.
+
+**PDF or Excel files from Java** need three packages of the system that small images do not have: `fontconfig`, `libfreetype6` and a font such as `fonts-dejavu-core`.
 
 ### Reading a stack trace
 
@@ -482,6 +506,8 @@ seg Connection refused | the real reason | red
 ```
 
 `... 3 more` means: the last three lines are the same as in the block above. Nothing important is hidden there.
+
+**An exception without any line `at ...`?** If the same exception comes thousands of times, Java leaves out the trace to save time. Search the log for the first ones, where it is complete, or start with `-XX:-OmitStackTraceInFastThrow`.
 
 ## Worked example
 

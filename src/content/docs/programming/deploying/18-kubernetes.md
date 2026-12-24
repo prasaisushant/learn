@@ -93,7 +93,7 @@ Three questions, three different consequences: wait, send nobody, kill.
 
 ### How to read a Kubernetes file
 
-You write down what you want to have, and Kubernetes takes care that it is so. Each wish is an **object**, and each object has the same four parts:
+You write down what you want to have, and Kubernetes takes care that it is so. Each wish is an **object**, and nearly each object has the same four parts (a Secret or ConfigMap has `data` or `stringData` instead of `spec`):
 
 | Part | Question |
 | --- | --- |
@@ -101,6 +101,8 @@ You write down what you want to have, and Kubernetes takes care that it is so. E
 | `kind` | What is it? `Deployment`, `Service`, `Secret`, `Job` |
 | `metadata` | What is its name, and which labels does it have? |
 | `spec` | What do you want? |
+
+**`no matches for kind "CronJob" in version "batch/v1beta1"`:** newer versions of Kubernetes remove old `apiVersion`s. What is running goes on, but your old files fail. Before an update of the cluster, read the list of removed versions and search your files for them.
 
 The four kinds on this page you know from [the basics](#the-basics-first): Deployment, pod, Service, and Secret or ConfigMap.
 
@@ -168,7 +170,8 @@ spec:
 | `selector`, `labels` | How the Deployment recognises its pods. The Service uses the same label |
 | `maxSurge: 1` | During an update, one additional pod is allowed |
 | `strategy` | How old pods are exchanged. `RollingUpdate`, one after the other, is the default. The other kind is `type: Recreate`: first **all** old ones end, then the new ones start. Then nobody answers for a while. Take it only if two versions must never run at the same time |
-| `maxUnavailable: 0` | Never fewer than three ready ones |
+| `maxUnavailable: 0` | Never fewer than three ready ones. (Without these two lines, both are 25 percent) |
+| `minReadySeconds` | Not in our file, but useful: with `30`, a new pod counts only after it has been ready for 30 seconds. A version that crashes after 20 seconds then stops the update |
 | `terminationGracePeriodSeconds: 40` | Time from the beginning of the end until SIGKILL. The default is 30 |
 | `envFrom` | All values of the Secret `database` become variables |
 | `startupProbe` | Up to 60 tries, one each second. As long as it runs, the other two are silent |
@@ -179,7 +182,7 @@ spec:
 | `requests` | What is reserved for the pod |
 | `limits` | What it may never exceed |
 
-`100m` means 100 *millicores*, a tenth of a CPU. `128Mi` means 128 mebibytes.
+`100m` means 100 *millicores*, a tenth of a CPU. `128Mi` means 128 mebibytes. Take care: `memory: 512m` is a thousandth here too, so **half a byte**.
 
 ### When a pod goes
 
@@ -206,6 +209,7 @@ So the order is: first `preStop`, then SIGTERM, then your program finishes its o
 **Two kinds of programs need more:**
 
 - **Workers that take jobs from a queue** have no guests at the door. They must do two things. After SIGTERM: take no new job, and finish the current one. And tell the queue only **after** the work that the job is done (*acknowledge*). If the worker dies in the middle, the queue then gives the job to another one. So the grace period must be longer than the longest job. For jobs of an hour, a Kubernetes `Job` for each one is better.
+- **Readers of Kafka:** inside one group, each *partition* (a part of the queue) has only one reader. With 6 partitions, only 6 of 12 pods work. If one partition alone falls behind, look for a single message that kills each reader. Save it, skip it, and give the program a place for such messages (*dead letter*).
 - **Connections that stay open for hours** (WebSocket, for example a chat) never "finish". The program must close them itself, a few at a time, and the browsers connect again after a **random** pause. Otherwise, ten thousand come back in the same second.
 
 If a load balancer of a cloud stands in front, it often learns the news later than Kubernetes. Then 15 to 30 seconds are usual.
@@ -220,6 +224,7 @@ In seven measured updates with the good file, five lost nothing, and two lost 1 
 - **Memory over the limit:** the kernel kills the process. `OOMKilled`, exit code 137.
 - **The memory of the whole server gets low:** Kubernetes throws pods out of this server (*eviction*). First those that use **more than their request**. They show the status `Evicted`, and new ones start elsewhere. So an honest request protects your pod.
 - **CPU over the limit:** nobody is killed, but the process is paused, again and again. It becomes slow, and nothing in the log says why.
+- **A limit without a request:** Kubernetes takes the limit as the request too. `limits: {memory: 4Gi}` alone reserves 4 GB for each pod. And if your file has no limit, but the pod has one, the namespace has added it: `kubectl describe limitrange`.
 
 Therefore a usual rule is: **memory with a limit, CPU with a request and without a limit.** Then a pod may use free CPU, and in a crowd each one gets its share. Some companies want CPU limits anyway, because then the costs and the speed are the same every day.
 
@@ -242,6 +247,7 @@ How long does it take until a new copy helps? Rough numbers for a small service:
 | Language | Start | Memory without work |
 | --- | --- | --- |
 | Go, Rust | Milliseconds | Some tens of MB |
+| nginx with finished files | Milliseconds | 10 to 30 MB |
 | Node.js | Under a second to a few seconds | 50 to 150 MB |
 | Java with Spring Boot | Some seconds, with little CPU half a minute | 200 to 500 MB |
 
@@ -257,8 +263,9 @@ Since version 1.35, Kubernetes can change requests and limits of a **running** p
 | Slow start? A `startupProbe`, not a long `initialDelaySeconds` | The pause is always too long or too short. The probe is exact |
 | `timeoutSeconds` larger than 1 | A pause for garbage collection is not death |
 | No probe is better than a wrong liveness probe | If the program ends itself in case of trouble, you hardly need one |
+| Ask an own address, not `/` | Every status from 200 to 399 is good for Kubernetes, also a 302 to the login page |
 
-**A probe comes with the address of the pod as the name.** Rails answers 403, Django 400, because they do not know this name. Give the right one, and do not switch the check off:
+**A probe comes with the address of the pod as the name.** Rails answers 403, Django 400, because they do not know this name. ASP.NET Core answers 400 if `AllowedHosts` is set. Give the right one, and do not switch the check off:
 
 ```yaml
 readinessProbe:
@@ -268,7 +275,7 @@ readinessProbe:
     httpHeaders: [{ name: Host, value: shop.example.com }]
 ```
 
-**A worker has no web address.** Let its main loop write the time into a file in each round, also if there is nothing to do. The probe checks how old the file is: `exec: { command: ["sh", "-c", "test -n \"$(find /tmp/alive -mmin -5)\""] }` is good if the file was written in the last 5 minutes. Take a time that is longer than the longest job. And set an alarm on the age of the oldest job in the queue.
+**A worker has no web address.** Let its main loop write the time into a file in each round, also if there is nothing to do. The probe checks how old the file is: `exec: { command: ["sh", "-c", "test -n \"$(find /tmp/alive -mmin -5)\""] }` is good if the file was written in the last 5 minutes. (Such a command is a new process each time. So take a tiny one, and never start Python or Java for it.) Take a time that is longer than the longest job. And set an alarm on the age of the oldest job in the queue.
 
 Should the readiness probe ask the database? If it does, all pods become "not ready" together when the database is away, and the guests get an error of the load balancer instead of your nice page. If it does not, a pod with a wrong password would count as ready, and an update with a wrong setting would go through to the end. In the lab, we ask. This protects the update. Many teams ask only once, at the start.
 
@@ -283,6 +290,7 @@ Ready addresses in the frameworks:
 | Laravel | `/up` |
 | Next.js, Express | Write a small route yourself |
 | PHP-FPM, Puma without HTTP | `tcpSocket: { port: 9000 }` |
+| gRPC | `grpc: { port: 9000 }`. `httpGet` does not work there. The program must offer the health service of gRPC |
 
 ### Database changes with two versions
 
@@ -305,13 +313,19 @@ step Version 3 only uses the new one. | m>a "writes" green ; m>b "writes" green 
 step **Contract:** when nobody uses the old column any more, remove it. | n>b "writes" green | hi b
 ```
 
-It is more work: three versions instead of one. In exchange, there is no moment in which anything stands still, and you can always go back **by one version**.
+It is more work: three versions instead of one. In exchange, there is no moment in which anything stands still, and until "contract" you can go back **by one version**.
 
 :::caution[One version, not two]
 From version 3, you can go back to version 2, but **not** simply to version 1. The new rows have only `guest`, and version 1 looks into `name` and finds nothing there. If you must, first copy the values back: `update orders set name = guest where name is null`. This works until "contract". After it, the old column is gone.
 :::
 
-And from which column does version 2 **read**? From the old one, as long as the copy is not finished. Only version 3 reads the new one.
+And from which column does version 2 **read**? This changes in the middle, and it is the part that is most often forgotten:
+
+1. **At first from `name`,** because version 1 is still running and writes only `name`.
+2. **After the copy from `guest`,** while it still writes both. This is a switch in the settings, or a small version in between.
+3. Only then may version 3 come, which writes only `guest`.
+
+Without step 2, version 2 looks into `name` for the new orders of version 3 and finds nothing. This happens during the update, and again if you go back.
 
 The SQL of the lab in plain words:
 
@@ -326,33 +340,43 @@ The SQL of the lab in plain words:
 
 Rules for the change itself, called a **migration**:
 
-1. **It runs once,** not in each pod at the start. If three pods start at the same time, three migrations fight. Use a `Job` that runs before the update, or a step of the pipeline.
+1. **It runs once,** not in each pod at the start. If three pods start at the same time, three migrations fight. Use a `Job` that runs before the update, or a step of the pipeline. (Four lines about this Job follow below.)
 2. **It is its own step.** If it fails, the update does not begin.
 3. **Do not lock the table.** `ALTER TABLE` needs a short, complete lock. If a long query is running, it waits, **and everybody behind it waits too**. Set `lock_timeout` to some seconds and try again.
-4. **Large tables in small pieces.** Copy 10,000 rows at a time, not a hundred million.
+4. **Large tables in small pieces.** Copy 10,000 rows at a time, not a hundred million. PostgreSQL writes a new copy of each changed row, so one huge `UPDATE` can fill the disk.
 5. **An index** with `CREATE INDEX CONCURRENTLY` in PostgreSQL, or no one can write meanwhile.
 
 | Framework | Command for the job |
 | --- | --- |
 | Java: Flyway, Liquibase | Inside of the application at the start (they set a lock), or `flyway migrate` |
 | .NET: Entity Framework | A *migration bundle*, or `dotnet ef migrations script` |
-| Node.js: Prisma | `npx prisma migrate deploy`, never `migrate dev` |
+| Node.js: Prisma | `npx prisma migrate deploy`, never `migrate dev`, which may empty the database. Next.js `standalone` does not contain the tool: use the build stage as an image for this job |
+| Elixir: Phoenix | `bin/NAME eval "MyApp.Release.migrate"` |
 | Rails | `bin/rails db:migrate` |
 | Laravel | `php artisan migrate --force` |
 | Django | `python manage.py migrate` |
+
+**The Job for it** has a few settings that you should know:
+
+- **A new name for each release,** for example with the commit. The content of an existing Job cannot be changed. `ttlSecondsAfterFinished: 86400` removes it after a day.
+- **`backoffLimit: 0`.** The default is 6, so a broken migration would be tried seven times. And `restartPolicy: Never`, so that the pod and its log stay.
+- **The pipeline waits:** `kubectl wait --for=condition=complete --timeout=300s job/NAME`, and only then begins the update.
 
 And the number of connections: **pool size × number of pods** must be smaller than what the database allows. In PostgreSQL the default is 100. Ten pods with a pool of 20 are 200. During an update there are **more** pods: the one of `maxSurge`, and also the old ones that are just ending. Kubernetes does not count these in `maxSurge`, but they still hold their connections. So calculate with two or three pods more.
 
 ### Settings and secrets
 
+**Moving from a normal server?** Look first for three things that are in no repository: lines in `/etc/hosts` (now a DNS name, or `hostAliases` in the pod), cron jobs, and raised limits. The number of open files has no field in a pod. It comes from the server: `cat /proc/1/limits`.
+
 A change in a ConfigMap or Secret does **not** restart the pods. Variables are read once at the start. So after a change: `kubectl rollout restart deployment NAME`. **Helm** is a program that fills templates of YAML files with values and installs them together as one package. Many of these packages put a hash of the settings into the pod template, and then the restart happens by itself.
 
 If a ConfigMap or Secret is mounted as a **folder**, the files change in the running pod after about a minute. The program must still read them again. With `subPath`, a single file is mounted, and it **never** changes.
 
-A Secret is only written in base64, which is not encryption. Whoever may read Secrets, reads the password.
+A Secret is only written in base64, which is not encryption. Whoever may read Secrets, reads the password. So it does not belong into Git like this. Two ways: **SOPS** or **Sealed Secrets** put it into Git encrypted (make a backup of the key, without it nothing can be read). **External Secrets** has only a name in Git and fetches the value from a store.
 
-Three traps:
+Four traps:
 
+- **Packed twice.** Under `data:`, Kubernetes wants base64, under `stringData:` plain text. If you mix them up, the program gets the letters of the base64 as its password.
 - **The invisible line end.** `echo shop | base64` also packs the line break, and the password is wrong. Use `printf %s shop | base64`, or let kubectl do it: `kubectl create secret generic database --from-literal=PASSWORD=shop`.
 - **Variables that nobody has set.** For each Service, Kubernetes puts variables into the pods. A Service named `redis` makes `REDIS_PORT=tcp://10.43.0.7:6379`. If your program reads `REDIS_PORT` as a number, it does not start. Write `enableServiceLinks: false` into the `spec` of the pod.
 - **A new password for the database.** If you change it at once, all new connections fail until the last pod has restarted. So have two valid logins for a while: make a second user, put it into the Secret, restart the pods, check that nobody uses the old user any more, and remove it.
@@ -385,7 +409,7 @@ Then the pod must name it:
 
 You can also write `imagePullSecrets` into the ServiceAccount of the namespace. Then all its pods have it. In the clouds, the servers often get the right by themselves, for example for ECR on AWS.
 
-If it fails, there are three usual reasons: the Secret is in another namespace, its name is misspelled (Kubernetes does not complain), or the token has expired. The last one is mean: running pods go on, and the fault shows only when a pod moves to a new server, at night.
+If it fails, there are three usual reasons: the Secret is in another namespace, its name is misspelled (`kubectl apply` does not complain, but in both cases the events of the pod say `FailedToRetrieveImagePullSecret`), or the token has expired. The last one is mean: running pods go on, and the fault shows only when a pod moves to a new server, at night.
 
 ### More copies
 
@@ -399,7 +423,11 @@ server | Spread out | `topologySpreadConstraints`: do not put all copies on one 
 
 It goes up fast and down slowly: before it removes pods, it waits 5 minutes (`behavior.scaleDown.stabilizationWindowSeconds: 300`). A Java pod uses much CPU while it warms up, and can make the autoscaler believe that even more pods are needed. The number of requests for each pod is then a better value than the CPU.
 
-**Never too few,** when an administrator empties a server (*eviction*: Kubernetes asks the pods to leave it):
+:::caution[Take `replicas` out of the file]
+Otherwise, each `kubectl apply` sets the 15 pods of the autoscaler back to 3, in the middle of the rush. But when you remove the line, the next `apply` can set the number to **1** for a moment, because this is the default. So do it in a quiet time, or remove it first with `kubectl apply edit-last-applied deployment/NAME`.
+:::
+
+**Never too few,** when an administrator empties a server (`kubectl drain`). This is also called *eviction*, but here Kubernetes asks politely. When the memory of a server is low, it does not ask, and this rule does not help:
 
 ```yaml
 apiVersion: policy/v1
@@ -436,9 +464,42 @@ Read: of the pods with the label `app: ginger`, two must always stay ready. With
 
 Can your program have copies at all? Three questions:
 
-- **Is anything kept in memory or on the disk?** Sessions, uploaded files, a cache. It must go into a database, Redis or a bucket.
+- **Is anything kept in memory or on the disk?** Sessions, uploaded files, a cache. It must go into a database, Redis or a bucket. If each copy must keep its **own** data and its name, as a database does, a Deployment is wrong. A `StatefulSet` gives fixed names (`db-0`, `db-1`), and each one always gets its own volume back.
 - **Is there a clock inside?** A timer that sends the bills each night then sends them three times. Use a `CronJob`. Three of its settings are important: `concurrencyPolicy: Forbid` (no second run while the first is still working), `startingDeadlineSeconds` (how late a missed run may still start) and `timeZone`. Even then, a run can happen twice or not at all. So write the job in a way that a second run does no harm.
 - **Is the time to start short enough?** If a new pod needs three minutes, the autoscaler always comes too late.
+
+### Helpers in the pod
+
+A pod can have more than one container. There are two kinds of helpers, and both stand under `initContainers`:
+
+```yaml
+    spec:
+      initContainers:
+        - name: wait-for-files
+          image: busybox:1.37
+          command: ["sh", "-c", "echo prepare"]
+        - name: proxy
+          image: busybox:1.37
+          command: ["sh", "-c", "sleep 3600"]
+          restartPolicy: Always
+      containers:
+        - name: ginger
+          image: ginger:1
+```
+
+| | *Init container* | *Sidecar* |
+| --- | --- | --- |
+| In the file | No `restartPolicy` | `restartPolicy: Always` |
+| Runs | **Before** the program. It must end without an error | **Beside** the program, from before its start until after its end |
+| For | Preparing files, waiting for something | A proxy to the database, sending logs |
+
+Three things follow:
+
+- **A migration does not belong into an init container.** It runs in **every** pod, so fifteen pods try it fifteen times. Take a Job.
+- **A Job that never ends.** It is finished only when all its containers have ended, and a proxy never ends. As a sidecar, Kubernetes stops it by itself.
+- **`ECONNREFUSED` while stopping.** Normal containers of a pod all get SIGTERM at the same time. So the proxy can be gone while your program still finishes its last requests. As a sidecar, it ends last.
+
+If a pod has the status `Init:0/1`, `Init:Error` or `Init:CrashLoopBackOff`, your program has not even started. Read the log of the helper: `kubectl logs POD -c wait-for-files`. `Init:OOMKilled` is about the memory limit of the helper, not about yours.
 
 ### Reading the state of a pod
 
@@ -447,11 +508,14 @@ Can your program have copies at all? Three questions:
 | `Pending` | No server has space, or a volume is missing. `Insufficient memory` counts the **requests**, not what is really used. `untolerated taint` means: this server is reserved (a *taint*), for example for programs with graphic cards, and the pod has no permission for it (a *toleration*) | `kubectl describe pod NAME`, at the end: Events |
 | `ImagePullBackOff`, `ErrImagePull` | Wrong name, or no login for the registry | `describe`, Events |
 | `CreateContainerConfigError` | A ConfigMap or Secret is missing | `describe`, Events |
-| `CrashLoopBackOff` | It starts and ends, again and again. "BackOff" is the growing pause | `kubectl logs NAME --previous` |
+| `CrashLoopBackOff` | It starts and ends, again and again. "BackOff" is the growing pause: 10 seconds, 20, 40, up to 5 minutes. After a repair, do not wait for it: `kubectl rollout restart deployment NAME` |
+| No pod at all, `0/3` in the Deployment | The pod was refused before it existed, by a rule for safety or a limit of the namespace. So there is no pod and no log | `kubectl logs NAME --previous` |
 | `OOMKilled` | Over the memory limit | `describe`: Last State |
 | `Running`, `0/1` ready | Runs, but the readiness or startup probe says no | `describe`, Events |
 | `Running`, `1/1`, no answer | The Service does not find the pod, or the wrong port | `kubectl get endpointslices` |
 | `Completed` in a Deployment | The program ended without an error. A service must not end | `logs --previous` |
+
+`kubectl logs deployment/NAME` shows only **one** of the pods. For all: `kubectl logs -l app=NAME --prefix --tail=-1 --since=1h`.
 
 `--previous` shows the log of the container **before** the last restart. Without it, you only see the new one, which has not yet had time to fail.
 
@@ -462,6 +526,10 @@ kubectl debug POD -it --copy-to=test --container=ginger -- sh
 ```
 
 `--copy-to=test` makes a second pod named `test` with the same image and settings. `--container` names the container whose command is replaced, here by `sh`. In this shell, you look at the variables and files, and start the program by hand. Afterwards: `kubectl delete pod test`. If the image has no shell, exchange the image of the copy too: `--set-image=ginger=ginger:debug`.
+
+:::danger[A pod that hangs in Terminating]
+`kubectl delete pod NAME --force --grace-period=0` only removes the **entry** in Kubernetes. It does not wait until the program has really ended. For a database in a StatefulSet, a second one with the same name then starts on the same data, beside the old one, and destroys them. First be sure that the old process is dead, or that the server is switched off.
+:::
 
 **These traces disappear.** `--previous` knows only the last container, and nothing at all when the pod is gone. Events are kept for about one hour. So send logs and events to a central place, and write dumps to a volume.
 
@@ -889,10 +957,12 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Watch from outside.** Numbers of the pods can all be good while guests get errors. Measure where the guests come in.
-- **`kubectl rollout undo deployment NAME`** goes back to the version before. With GitOps, go back in Git, or the tool turns your change around.
+- **`kubectl rollout undo deployment NAME`** goes back to the version before. It brings back the image and the variables of the Deployment, but **not** the content of a ConfigMap or Secret. So give a ConfigMap a new name for each version. With GitOps, go back in Git, or the tool turns your change around.
+- **Helm says `another operation (install/upgrade/rollback) is in progress`:** a pipeline was stopped in the middle. `helm history NAME` shows the last good number, `helm rollback NAME NUMBER` goes there. Only one deployment at a time, and never stop it halfway.
 - **Slow and careful updates:** first five percent of the guests, then more. This is a *canary* release, with Argo Rollouts or Flagger.
-- **Do not give each pod a login for the cluster.** `automountServiceAccountToken: false`, if the program does not talk to Kubernetes.
-- **`securityContext`:** `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`. The images from [lesson 2](/programming/deploying/02-container-images/) can do all three.
+- **Do not give each pod a login for the cluster.** `automountServiceAccountToken: false`, if the program does not talk to Kubernetes. If it does, it says at first `User "system:serviceaccount:shop:default" cannot list resource "pods"`. Then it needs three objects: its own `ServiceAccount` (named in the pod with `serviceAccountName`), a `Role` with only the rights it needs (`get`, `list`), and a `RoleBinding` that connects them. Test: `kubectl auth can-i list pods --as=system:serviceaccount:shop:NAME`.
+- **The login to a cloud** uses this ServiceAccount too (*workload identity*): the cloud trusts exactly this namespace and this name. After a move to another namespace, it says `AccessDenied` until somebody changes the rule there.
+- **`securityContext`:** `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`. Many companies demand this with a label on the namespace (*Pod Security*, level `restricted`). Then two more lines are a must: `capabilities: { drop: [ALL] }` and `seccompProfile: { type: RuntimeDefault }`. If one is missing, no pod appears, and the reason is in `kubectl describe rs`. The images from [lesson 2](/programming/deploying/02-container-images/) can do all three.
 - **A read-only container still needs a place for temporary files,** and a volume often belongs to root while your program does not:
 
   ```yaml
@@ -907,6 +977,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
   ```
 
   `emptyDir` is an empty folder that lives as long as the pod. `fsGroup` gives the volumes to this group, so the program can write. With millions of files, this takes long at each start. `OnRootMismatch` does it only if it is necessary.
+- **The program cannot read a mounted Secret?** Its files belong to root. With `fsGroup` as above and `defaultMode: 0440`, the group of the program may read them, and nobody else.
 - **A full disk removes images.** Above 85% used space, Kubernetes deletes images that are not running. An image that was only loaded by hand, and is in no registry, is then gone. It happened to us while we wrote this page.
 
 ## The same idea in other languages

@@ -95,7 +95,7 @@ flowchart TB
 | `cpanfile`, `Makefile.PL`, `*.pl` | Perl | Interpreter | `cpanm --installdeps .` | `perl NAME.pl` |
 | `renv.lock`, `*.R` | R | Interpreter | `renv::restore()` | `Rscript NAME.R` |
 | `Project.toml`, `*.jl` | Julia | JIT | `Pkg.instantiate()` | `julia --project NAME.jl` |
-| `*.rockspec`, `*.lua` | Lua | Interpreter | `luarocks install` | Often inside of nginx (OpenResty) |
+| `*.rockspec`, `*.lua` | Lua | Interpreter | `luarocks install` | It has no program of its own. It lives inside of another one: nginx (OpenResty), Kong, Redis. Its errors are in the log of **that** program, and one slow call stops all guests of an nginx worker |
 | `Package.swift` | Swift | Machine code | `swift build -c release` | The program |
 | `pubspec.yaml` | Dart, Flutter | Machine code, or files for the web | `dart compile exe`, `flutter build web` | The program, or a web server |
 | `build.zig` | Zig | Machine code | `zig build -Doptimize=ReleaseSafe` | The program |
@@ -111,6 +111,7 @@ They all make bytecode for the JVM. For you, **they are Java**: the same images,
 
 - **Kotlin** is the usual language for Android and common with Spring Boot. In a trace, you see `MainKt`.
 - **Scala** has a slow build that needs much memory. `sbt` needs 2 GB or more. The version of `sbt` itself stands in `project/build.properties`. **Spark** programs are often in Scala. There, the version of Scala is part of the name of the library (`spark-core_2.13`), and a mixture ends with `NoSuchMethodError`.
+- **Clojure** programs may open an *nREPL*, often on port 7888. Whoever reaches it, can run any code in the living program, without a login. Never put it into a Service.
 - **Groovy** is the language of the `Jenkinsfile`, and of older Gradle files. Jenkins runs it in a closed room, the *sandbox*. `RejectedAccessException: Scripts not permitted to use method ...` is this protection and no fault. Use a ready step or a library that somebody has checked. An administrator can allow a single method. Never switch the sandbox off.
 
 ### Elixir and Erlang
@@ -141,6 +142,8 @@ What you need for the operation:
 | Same system | The BEAM in it is machine code. Build and run on the same Debian version, or `GLIBC_... not found` |
 | Settings | `config/runtime.exs` is read at the **start**, `config/config.exs` during the **build** |
 | Phoenix | `SECRET_KEY_BASE`, `PHX_SERVER=true` (without it, no port is open), `PHX_HOST` |
+| Styles and scripts | `mix assets.deploy` in the build, **before** `mix release`. Without it: `Could not find static manifest`, and pages without styles |
+| Database changes | The finished image has no `mix`. A function of the release does it: `bin/NAME eval "MyApp.Release.migrate"`, once, as a Job before the update. `mix phx.gen.release` writes this function |
 | Look inside | `bin/NAME remote` opens a shell in the running program. `bin/NAME rpc '...'` runs one line |
 | CPU | One process of Linux uses all CPUs, see below |
 | Cluster | Several copies can connect to one large system, see below |
@@ -152,7 +155,7 @@ A scheduler without work does not sleep at once. It looks around for a moment, w
 **Cluster.** The copies need four things:
 
 1. The same secret, the **cookie** (`RELEASE_COOKIE`). **Who has the cookie, can run everything.**
-2. Open ports between them: 4369 for the "telephone book" `epmd`, and one more for each copy.
+2. Open ports between them: 4369 for the "telephone book" `epmd`, and one more for each copy. This one is chosen at random at each start, so nobody can open it. The developers fix it in `rel/vm.args.eex`: `-kernel inet_dist_listen_min 9100 inet_dist_listen_max 9100`. Open both only between the copies, never to the internet.
 3. A name that the others can reach: `RELEASE_DISTRIBUTION=name` and `RELEASE_NODE=stamps@10.0.3.7`, with the address of the pod.
 4. Somebody who tells them about each other. In Kubernetes, this is usually the library **libcluster**. It asks the DNS for all addresses of a service without an own address (*headless Service*).
 
@@ -193,6 +196,8 @@ If a right is missing, the error names it: `NotCapable: Requires read access to 
 
 The other direction does not always work. If the code uses functions that begin with `Deno.` or `Bun.`, it does not run in an image of Node.js. Take the official ones, `denoland/deno` or `oven/bun`.
 
+**Deno fetches missing packages at the start.** Then each start depends on the internet. So load them in the build: copy `deno.json` and `deno.lock`, then `deno install --frozen` (the lock file must fit). Start with `--cached-only`, which forbids any download.
+
 ### Perl
 
 For twenty years, Perl was the glue of system administration, and it is still installed on most Linux systems. Old scripts for reports, mail and backups live for a very long time.
@@ -214,6 +219,7 @@ They come from data science, and arrive as "we have a model, please put it on a 
 
 They make machine code. So the rules from [C and C++](/programming/deploying/15-c-and-cpp/) are valid: which processor, which C library, which shared libraries. The pattern is always: a build stage with the large image of the language, and a last stage with nearly nothing.
 
+- **Zig** is still before version 1.0. Each 0.x changes the language, so take exactly the version of the project.
 - **Swift** also exists for servers (framework **Vapor**). The last stage is `swift:6-slim`, or a static build with the *Static Linux SDK*.
 - **Haskell** has a garbage collector in its programs, like Go. Give it a limit below the one of the container: `./NAME +RTS -M400m -RTS`. It works if the program was linked with `-rtsopts`.
 - **COBOL** programs usually read and write files at night. Ask about three things: the form of the files (fixed length, and often the character set EBCDIC of the mainframe instead of ASCII), the licence, and the point from where one can start again after a crash. Otherwise, half of the payments run twice.
@@ -246,7 +252,7 @@ You meet it today as a plugin: filters in Envoy and Istio, functions at a CDN. K
 2. **Look for a Dockerfile, a pipeline file or a `Makefile`.** The old build is the best documentation. `README` often lies, the pipeline does not.
 3. **Find out the family.** `file PROGRAM` says "ELF 64-bit" for machine code.
 4. **Is there an official image?** Then its page usually has an example of a Dockerfile.
-5. **Build it in a container, with the old versions.** First make it run as it was, and only then update.
+5. **Build it in a container, with the old versions.** First make it run as it was, and only then update. If this is not possible any more, because the packages have left the internet (`404` at `apt-get update`), build a small change **on top of** the old image: `FROM old-image@sha256:...` and one `COPY`. This is for an emergency, and the move to a new system comes after it. (Old Debian packages move to `archive.debian.org`.)
 6. **Write the five answers into the repository.** You will need them again in two years.
 
 ## Worked example

@@ -156,6 +156,8 @@ kubectl debug -it POD --image=eclipse-temurin:25-jdk --target=CONTAINER --profil
 
 You may also meet the older single tools `jstack` (threads), `jmap` (heap) and `jstat` (garbage collection). `jcmd` can do nearly all of it.
 
+An old friend is still quick: `jstat -gcutil 1 1000` prints a line each second. `O` is the share of the old part of the heap that is full, `FGC` counts the complete cleanings, `GCT` is the time for all cleanings in seconds. `O` near 100 while `FGC` climbs: the service only cleans.
+
 ### The thread dump
 
 Each thread has a block like this:
@@ -171,7 +173,7 @@ Each thread has a block like this:
 
 | Part | Meaning |
 | --- | --- |
-| `"worker-3"` | The name. Good names help: `http-nio-8080-exec-7` is a request in Tomcat |
+| `"worker-3"` | The name. Good names help: `http-nio-8080-exec-7` is a request in Tomcat, `scheduling-1` a timer of Spring, `HikariPool-1 housekeeper` the care of the pool. `pool-812-thread-1` with an ever higher first number: the code makes new pools and never closes them |
 | `#25` | Number inside of Java |
 | `[130]` and `nid=130` | Number of the thread in Linux. **The same number stands in `top -H`** |
 | `prio`, `os_prio` | Priorities, nearly never interesting |
@@ -258,6 +260,8 @@ step If nobody lets go of a cup, nothing gets free. This is a leak, and the end 
 
 Two facts about large heaps: from about 32 GB on, Java needs 8 bytes instead of 4 for each reference. So a heap of 36 GB holds hardly more than one of 31 GB. And with ZGC, the word `Allocation Stall` in the log means that the program makes objects faster than the collector can clean. It needs more heap or more CPU.
 
+On Java 21, ZGC cleans young and old objects separately only with `-XX:+ZGenerational`. Newer versions always do it. In G1, `-XX:MaxGCPauseMillis=200` is a wish. A very small number makes it worse: more cleanings, less work done.
+
 **Look at it:** `-Xlog:gc` writes one line per cleaning. It costs nearly nothing and can stay on. To write into files that do not grow forever: `-Xlog:gc*:file=/logs/gc.log:time,uptime:filecount=5,filesize=20m`.
 
 ```text title="Example"
@@ -271,6 +275,9 @@ Two facts about large heaps: from about 32 GB on, Java needs 8 bytes instead of 
 | `GC(87)` | Cleaning number 87 |
 | `Pause Young (Normal)` | A pause, and only the young part. `Pause Full` cleans everything |
 | `(G1 Evacuation Pause)` | **The reason.** This one is the normal case in G1. `Allocation Failure` means: there was no room for a new object. `G1 Humongous Allocation`: a very large object came, at least half a region of the heap, for example a whole file in memory |
+| `(System.gc())` behind `Pause Full` | Somebody has **ordered** it, a library or a tool. No lack of memory |
+| `To-space exhausted` | No free place for the objects that survive. A full cleaning follows. The heap is too small |
+| `User=0.10s Sys=0.01s Real=1.90s` | Work and time on the clock. If `Real` is much larger, the cleaner itself had to **wait**: a CPU limit, swap, a busy server. Settings of the garbage collector do not help then |
 | `812M->301M(1024M)` | Before, after, and the size of the heap |
 | `6.120ms` | How long everybody stood still |
 
@@ -289,19 +296,24 @@ seg again and again | then OutOfMemoryError | red
 
 **The number after the arrow is what the program really needs.** If it climbs for hours, you have a leak.
 
+A rule of thumb for the size: two to three times the number that stays after a full cleaning under load. A cleaning costs time for the objects that **survive**, not for the rubbish. So a larger heap with the same living data means fewer cleanings and less CPU.
+
 ### `OutOfMemoryError`: read the words after it
 
 | Message | Meaning | What to do |
 | --- | --- | --- |
 | `Java heap space` | The heap is full | Heap dump. Leak, or simply too small |
-| `GC overhead limit exceeded` | It only cleans and no longer works | The same |
+| `GC overhead limit exceeded` | It only cleans and no longer works: more than 98% of the time, for less than 2% of the memory | The same |
 | `Metaspace` | Too many loaded classes | Right at the start: the limit `-XX:MaxMetaspaceSize` is too small. After days: old classes are never let go, often after several deployments in one Tomcat without a restart. `jcmd 1 VM.classloader_stats` shows who holds how many |
 | `Cannot reserve ... direct buffer memory` | Memory for network and files, outside of the heap | `-XX:MaxDirectMemorySize`, often a library such as Netty |
 | `unable to create native thread` | Linux gives no more threads | The limit of processes (`pids`) of the container, or thousands of threads because of a fault |
+| `Requested array size exceeds VM limit` | One single list or text is too large for Java. More heap does not help |
 
 **Leak or one huge request?** Both end with `Java heap space`, but they look different. A leak climbs for hours or days. A huge request comes from one second to the next: somebody exports all orders of ten years, and the program loads them into memory at once. Then look at the access log of this second, and find the request in the heap dump. The repair is to work in pages or in a stream, and to limit the size.
 
 No message and exit code 137? Then it was the kernel, not Java. See the [lesson about limits](/programming/deploying/03-running-well/).
+
+**A file `hs_err_pid1.log` and exit code 134?** The JVM itself has crashed, usually in a library written in C. The line `Problematic frame: C [libname.so...]` names it. Send this file to a volume too: `-XX:ErrorFile=/dumps/hs_err_%p.log`.
 
 ### Three settings for every service
 
@@ -310,7 +322,7 @@ JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -XX:+Heap
 ```
 
 - `HeapDumpOnOutOfMemoryError` writes a heap dump at the moment of the fault. `HeapDumpPath` is the folder.
-- The folder must be a **volume** with enough space, and the user must be allowed to write there. The dump is as large as the heap.
+- The folder must be a **volume** with enough space, and the user must be allowed to write there. The dump is as large as the heap. In a container it is always called `java_pid1.hprof`, and Java never overwrites an old one. So give each pod its own folder, or the second dump is missing.
 - `ExitOnOutOfMemoryError` ends the process afterwards, so that a new one can start. The exit code is 3.
 
 ### The heap dump
@@ -323,6 +335,8 @@ Two words help you to read it:
 - **Shallow size:** the object alone, like the weight of an empty bag.
 - **Retained size:** everything that would be freed with it, like the bag with its content. This is the one that counts.
 
+In Eclipse MAT, open the *dominator tree*. It is sorted by retained size. Take the largest object, often a map or a list, and choose *Path to GC Roots*. It shows which field or thread still holds it.
+
 **Before the big tool, try the quick one:** `jcmd 1 GC.class_histogram` counts objects by class. Take one now and one an hour later. The class of your own project that has grown is the suspect.
 
 In such lists, `[B` means "array of bytes" and `[Ljava.lang.Object;` "array of objects". `byte[]` and `String` are always at the top. So look for the first class with the name of your company.
@@ -330,6 +344,8 @@ In such lists, `[B` means "array of bytes" and `[Ljava.lang.Object;` "array of o
 :::caution[A heap dump is a secret]
 It contains everything: passwords, tokens, customer data. Treat it like a copy of the database. Never attach it to a ticket, and delete it afterwards. While it is written, the service also stands still, for some seconds per gigabyte.
 :::
+
+**Take the pod out of the traffic first.** During the dump, everything stands still, the liveness check fails, and Kubernetes kills the pod in the middle of it. Change its label: `kubectl label pod NAME app=debug --overwrite`. The Service sends nobody to it any more, the Deployment starts another one, and you can examine the old one in peace. (The liveness check goes on. If it is strict, make the dump first thing.)
 
 ### Memory outside of the heap
 
@@ -358,8 +374,14 @@ Total: reserved=1493MB, committed=34MB
 
 **JMX** is the built-in way to look into a JVM and to change it while it runs. Each part of the program can show its numbers as **MBeans**. Tomcat, Kafka and many bought programs have no Actuator, but they have JMX. For Prometheus, there is the **JMX exporter**. It is an agent, so you add it with `-javaagent:` and need no change in the program. It then answers with metrics on a port of its own.
 
+**An agent is not free.** The one of OpenTelemetry (`-javaagent:opentelemetry-javaagent.jar`) makes the start some seconds longer and needs memory and CPU. Measure before and after, and look whether it knows your Java version.
+
 :::danger[Never open JMX without a login]
 Whoever reaches an open JMX port can run any code in this JVM. Let it listen only on `localhost` and use a tunnel or `kubectl port-forward`, or switch on login and TLS. If you only want metrics, use the exporter.
+:::
+
+:::danger[Also never: the remote debugger]
+An option `-agentlib:jdwp=...address=*:5005` lets a developer stop the program from far away and look at each variable. It has no login at all. In production, search for it and remove it.
 :::
 
 ### Flight Recorder: the film
@@ -762,10 +784,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Metrics:** heap after cleaning, pause times, number of threads, busy threads of the web server, waiting requests of the pool. Spring Boot delivers all of them through Actuator.
+- **Metrics:** heap after cleaning, pause times, number of threads, busy threads of the web server, waiting requests of the pool. Spring Boot delivers all of them through Actuator. A guide for the cleaning: `rate(jvm_gc_pause_seconds_sum[5m])` of 0.02 means that 2 percent of the time everybody stands still. Below that is healthy, and above 0.1 you must act.
 - **Alarm on waiting, not on CPU.** A service that stands still looks very healthy on a CPU chart.
 - **Most requests are quick, some are very slow?** Split first, then compare. A trace, or the times by address and by copy, shows **where** the time goes. Then lay the slow moments beside the other charts, in this order: pauses of the garbage collector, throttling, waiting for the pool, busy threads, slow partners.
-- **Let the film run all the time:** `-XX:StartFlightRecording=maxage=6h,maxsize=200m` always keeps the last six hours. After a fault, `jcmd 1 JFR.dump filename=/dumps/night.jfr` saves them. So you have the film of a moment for which nobody was there.
+- **Let the film run all the time:** `-XX:StartFlightRecording=maxage=6h,maxsize=200m` keeps the last six hours, or less if 200 MB are full earlier. After a fault, `jcmd 1 JFR.dump filename=/dumps/night.jfr` saves them. So you have the film of a moment for which nobody was there.
 - **Kubernetes:** `kubectl debug` with a JDK image is the second container of this page. Try it before you need it at night.
 
 ## The same idea in other languages

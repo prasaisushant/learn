@@ -137,10 +137,12 @@ Look at the project, or at the finished folder:
 
 **The trap: it compiles, but fails on Linux.** Some parts of Windows exist as a library for modern .NET: the registry, the event log, WMI, `System.Drawing`. The build is green. On Linux, the first call throws `PlatformNotSupportedException`. Two things find such places early: the warning `CA1416` in the build, and tests that run **in the Linux container**. Settings from the registry become environment variables.
 
+`System.Drawing` is a special case, because it once worked on Linux with the package `libgdiplus`. Since .NET 7 it refuses completely, and installing the package does not help. The developers take a library for all systems (SkiaSharp, ImageSharp), or this service stays on Windows.
+
 **.NET Framework is not dead**, but look at the version. 4.7 to 4.8.1 are supported as long as the Windows version. 4.6.2 ends on January 12, 2027, and 3.5 SP1 on January 9, 2029. 4.6.1 and older have already ended.
 
 If such an application must go into a container, it needs
-**Windows containers**: images of several gigabytes (`mcr.microsoft.com/dotnet/framework/aspnet`), on Windows hosts. The Windows version of the image must fit the one of the host: an image for `ltsc2022` runs on Windows Server 2022. Otherwise the container does not start. Kubernetes can have Windows nodes for this, and the pod asks for one with `nodeSelector: {kubernetes.io/os: windows}`.
+**Windows containers**: images of several gigabytes (`mcr.microsoft.com/dotnet/framework/aspnet`), on Windows hosts. The Windows version of the image must fit the one of the host: an image for `ltsc2022` runs on Windows Server 2022. An image that is **newer** than the host does not start. An older one can run, sometimes only with a small virtual machine around it (*Hyper-V isolation*). The same version on both sides is the safe choice. Kubernetes can have Windows nodes for this, and the pod asks for one with `nodeSelector: {kubernetes.io/os: windows}`.
 
 **The languages:** C# is the main one. **F#** and **Visual Basic** make the same bytecode and are deployed in the same way.
 
@@ -174,6 +176,7 @@ A new .NET comes every November. Even numbers get **long-term support** (LTS) fo
 Two rules differ from Java:
 
 1. **A program for 8.0 does not start on 10 by itself.** It looks for the same main version. Change `TargetFramework` and build again. As an exception, `DOTNET_ROLL_FORWARD=Major` allows the jump, and then you must test well.
+   The old .NET Framework is different. There, 4.8 **replaces** 4.7.2 for all applications of the server at once. The modern versions lie side by side: installing 10 does not touch a program for 8.
 2. **Small updates happen by themselves.** A program built with 10.0.0 takes the newest 10.0.x that is installed. So a new base image is enough for a security update of the runtime.
 
 **What can break at a large update?** Parts that were removed. The best known is `BinaryFormatter`, gone since .NET 9, because reading such data could run foreign code. The code may still compile. Also think of data that lies somewhere in the old form, in a cache or in files. During the update, old and new copies must both be able to read it.
@@ -189,6 +192,18 @@ folder till/
   folder bin/ | results of the build, never commit
   folder obj/ | temporary files, never commit
 ```
+
+In the folder `Properties` you may find a `launchSettings.json` with ports and variables. It counts only on the computer of the developer, for `dotnet run` and Visual Studio. The published program does not read it, so it says **nothing** about production.
+
+**Which project is the service?** Look at the first lines of each `.csproj`:
+
+| You see | It is |
+| --- | --- |
+| `Sdk="Microsoft.NET.Sdk.Web"` | A web application |
+| `Sdk="Microsoft.NET.Sdk.Worker"` | A program that works in the background, without a port |
+| `<OutputType>Exe</OutputType>` | A normal program |
+| None of them | A library |
+| `Microsoft.NET.Test.Sdk`, `xunit` | Tests |
 
 Several projects together form a **solution**, a file with the ending `.sln` or `.slnx`. A library in the `.csproj` looks like this:
 
@@ -206,26 +221,38 @@ Several projects together form a **solution**, a file with the ending `.sln` or 
 
 **Deliver the result of `publish`, not of `build`.** The folder of `build` may lack libraries or web files.
 
+**Publish one project, not the whole solution:** `dotnet publish src/Shop.Api/Shop.Api.csproj`. The projects that it needs (`<ProjectReference>`) are built by themselves, and the tests stay out.
+
+**A file is missing after `publish`,** for example a template for mails. `publish` takes only what the project knows. With `dotnet run`, nobody notices it, because there the source folder is used. The repair in the `.csproj`: `<Content Include="Templates/**" CopyToPublishDirectory="PreserveNewest" />`.
+
 | Option | Meaning |
 | --- | --- |
-| `-c Release` | *Configuration.* `Release` is optimised, `Debug` is slower. `publish` takes `Release` by itself since .NET 8, but write it anyway |
+| `-c Release` | *Configuration.* `Release` is optimised, `Debug` is slower. `publish` takes `Release` by itself since .NET 8, but write it anyway. `build` and `test` still take `Debug`. So `dotnet test --no-build` needs the same `-c Release` as the build before |
 | `-o out` | *Output* folder |
 | `--no-restore` | Libraries are already there |
 | `-r linux-x64` | For this system and processor. Others: `linux-arm64`, `linux-musl-x64` (Alpine), `win-x64` |
 | `--self-contained` | Bring the runtime along |
-| `-p:NAME=VALUE` | Set a **property** of the project, the same as `<NAME>VALUE</NAME>` in the `.csproj` |
+| `-p:NAME=VALUE` | Set a **property** of the project, the same as `<NAME>VALUE</NAME>` in the `.csproj`. Useful: `-p:Version=2.7.1 -p:SourceRevisionId=COMMIT` writes version and commit into the program. Without it, every DLL says 1.0.0.0 |
 
 **`NETSDK1047: Assets file ... doesn't have a target for 'net10.0/linux-arm64'`:** `restore` and `publish` must know the same target. Give `-r linux-arm64` to both, or leave out `--no-restore`.
+
+**`NETSDK1129`:** the project has `<TargetFrameworks>net8.0;net10.0</TargetFrameworks>`, two targets at once. Then you must choose: `-f net10.0`, the same as in the image.
 
 **Lock file:** it is not on by default. With `<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>` in the project, NuGet writes `packages.lock.json`, and the pipeline uses
 `dotnet restore --locked-mode`. Private registries and their names stand in `nuget.config`.
 
+An old project with a file `packages.config` is another world: `dotnet restore` **ignores** the file without a word. It needs `nuget restore` and MSBuild on Windows, until the developers change it to `PackageReference`.
+
+A published package number can never be exchanged. `dotnet nuget push --skip-duplicate` is green even if the number was there before and **nothing** was uploaded. A repair needs a new number.
+
 **`global.json`** fixes the version of the **SDK**. If the build machine has another one, the message is `A compatible .NET SDK was not found`. Either install
-the wanted one or correct the file. The option `rollForward` in it says how strict it is.
+the wanted one or correct the file. The option `rollForward` in it says how strict it is. The third number has hundreds: 10.0.1xx and 10.0.2xx are two *bands*. `latestPatch` stays in the same band, `latestFeature` also takes the next one. A new band can bring new warnings.
 
 **SDK and program may have different versions**, but only in one direction. The SDK 10 can also build a program for .NET 8. The SDK 8 cannot build one for .NET 10, and says `NETSDK1045`. Then take the newer SDK image.
 
 **A build fails, and nobody has changed anything.** `dotnet restore` compares all libraries with a list of known security holes. Findings are warnings with the numbers `NU1901` to `NU1904`. If the project treats warnings as errors, a new entry in this list stops an old build. `dotnet nuget why till.csproj NAME` shows who brings the library. Then update that one, or name the repaired version directly in the project. Don't switch off the whole check.
+
+**`NU1605: Detected package downgrade`:** the project names a version directly, and another library needs a newer one. The direct one wins. If you silence the warning, the program later ends with `MissingMethodException`. Raise the direct version.
 
 ### What is in the published folder?
 
@@ -268,6 +295,8 @@ seg limits | not every library works | orange
 
 **Single file is only packing.** All files are in one, but it is still bytecode for one system. Without `--self-contained`, it still needs an installed runtime.
 
+If C libraries are packed too, the program unpacks them into a folder at each start. With a read-only file system this fails. Then give it a writable folder: `DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp`.
+
 **The catch of native AOT: trimming.** To make the program small, the build throws away code that seems to be unused. If the program looks for a class **by its name** only when it runs, the build cannot see it, and the class is gone. This happens with JSON and with plugins. The tests of the developers do not find it, because they run with the normal build. So take the warnings `IL2...` and `IL3...` seriously, and test the finished program.
 
 **The catch of self-contained:** security updates of the runtime are now your work. The program brings its own runtime, so you must build and deliver it again for each update.
@@ -300,10 +329,10 @@ EXPOSE 8080
 ENTRYPOINT ["dotnet", "till.dll"]
 ```
 
-- `COPY till.csproj` first, then `restore`: the cache trick. With several projects, copy all `.csproj` files. Also copy these, if they exist: `Directory.Build.props` (common settings of all projects), `Directory.Packages.props` (common versions), `nuget.config`, `global.json` and `packages.lock.json`. Without them, `restore` works with other values than the build.
+- `COPY till.csproj` first, then `restore`: the cache trick. With several projects, copy all `.csproj` files, **each into its own folder**. `COPY src/*/*.csproj ./` puts them all flat into one, and the solution does not find them. Write one `COPY` line for each, or `COPY --parents src/*/*.csproj ./`. Also copy these, if they exist: `Directory.Build.props` (common settings of all projects), `Directory.Packages.props` (common versions), `nuget.config`, `global.json` and `packages.lock.json`. Without them, `restore` works with other values than the build.
 - `$APP_UID` is a variable of the base image with the number 1654. The user exists, but you must switch to it yourself.
 - Since .NET 8, the images listen on port **8080**. Before, it was 80. Old guides and old Kubernetes files still have 80, and then nothing answers.
-- **The name of the `.dll` is case-sensitive on Linux.** `Till.dll` and `till.dll` are two files. On the Windows laptop of the developer, both work.
+- **The name of the `.dll` is case-sensitive on Linux.** `Till.dll` and `till.dll` are two files. On the Windows laptop of the developer, both work. The same with folders: `data\templates` is no path on Linux, but a strange file name with a `\` in it. The developers use `/` or `Path.Combine`.
 
 ### ICU: the small images and the languages of the world
 
@@ -319,6 +348,8 @@ Solutions: the normal image, or the `-extra` variant of the small one (`10.0-nob
 
 **Which country is it, if nobody says it?** On Windows, .NET takes the region of the server, on Linux the variable `LANG`. In a container there is mostly none, and prices suddenly have a dot and the strange sign `¤` instead of `€`. Setting `LANG` helps for now. The right repair is in the program: it should name the country itself, as our cash desk does with `de-DE`.
 
+**Empty boxes in a PDF?** The small images have no fonts, and mostly no error appears. Install `fontconfig` and `fonts-dejavu-core` in the last stage, and look at a finished PDF from the image.
+
 ### Reading a .NET error
 
 ```text title="Example"
@@ -332,6 +363,7 @@ Unhandled exception. System.InvalidOperationException: Cannot start the till
 - The reason is after the **last `--->`**, the *inner exception*. In Java this was `Caused by:`.
 - The first `at` line with a file of your project shows the place: `/src/Program.cs:line 14`. This works only if the `.pdb` file is there.
 - An unhandled exception ends the process with SIGABRT. On a normal Linux, this is exit code **134**. As process 1 in a container, it is **139**, for the reason from [lesson 3](/programming/deploying/03-running-well/). We tested both.
+- `Stack overflow.` in the log, with the same line hundreds of times: a function calls itself without an end. .NET cannot catch this, so the whole process ends, with all its requests. More memory does not help. Go back to the version before, and look for the input that starts it.
 
 ## Worked example
 

@@ -109,7 +109,11 @@ A Rails application is usually **two** services from **one** image: the web part
 
 A new Ruby appears each year **on December 25**. A project names its version in `.ruby-version` or in the `Gemfile`. If it does not fit: `Your Ruby version is 3.4.8, but your Gemfile specifies >= 4.0`.
 
-**A large update of Rails** goes in small steps, one version after the other: 7.1, 7.2, 8.0, 8.1. `bin/rails app:update` shows what changes in the settings. Some new behaviour is switched on only with `config.load_defaults 8.1`. Do this as a step of its own, because the form of cookies and cache can change with it. Old and new copies run side by side during an update, and both must be able to read them.
+**`cannot load such file -- csv`** after an update of Ruby: some parts of Ruby move out of it and become normal gems. The developers add `gem "csv"` to the `Gemfile`. The version before already warns.
+
+**Older than 3.1?** Such a Ruby does not fit to the OpenSSL 3 of a current Debian. Put it on its own old image first (`ruby:2.6`), behind a wall, and update after that.
+
+**A large update of Rails** goes in small steps, one version after the other: 7.1, 7.2, 8.0, 8.1. `bin/rails app:update` shows what changes in the settings. Some new behaviour is switched on only with `config.load_defaults 8.1`. Do this as a step of its own, because the form of cookies and cache can change with it. Old and new copies run side by side during an update, and both must be able to read them. Each Rails also wants certain Ruby versions. So look at the pair before each step, and change only one of the two at a time. Large teams keep a second `Gemfile` with the new version, and the pipeline tests both.
 
 ### Bundler and gems
 
@@ -128,6 +132,8 @@ In an image, Bundler gets its orders from variables:
 | `BUNDLE_DEPLOYMENT=1` | Obey the lock file, or stop. Like `npm ci` |
 | `BUNDLE_WITHOUT=development` | Without the tools for developers. Several: `development:test` |
 | `BUNDLE_PATH=/gems` | Where to install |
+
+If you leave `BUNDLE_PATH` out, the official image installs into `/usr/local/bundle`, and not into your folder. In the last stage, you must then copy this one too.
 
 **These variables must also be set at run time.** Otherwise, Bundler searches in another place and says `Could not find rails-8.1.4 in locally installed gems`.
 
@@ -151,6 +157,7 @@ These names come from `config/puma.rb`, so look there whether they are used.
 - **Threads:** 3 to 5. More only helps programs that wait a lot, and costs time for all others.
 - **Memory:** a middle-sized Rails process needs 200 to 500 MB. They share a part of it, because Puma loads the program first and then divides itself (`preload_app!`). One trap: a connection that was opened **before** the division is then used by all processes at once, and their answers get mixed up. Rails takes care of the database. Other connections, for example to Redis, must be opened anew in each process (`before_worker_boot` in `config/puma.rb`).
 - **A restart on a normal server:** SIGUSR1 replaces one process after the other, so nobody waits. This does not work together with `preload_app!`. SIGUSR2 loads everything anew, and the guests wait for that time. In Kubernetes you need neither, because new pods come.
+- **`Terminating timed out worker`** in the log: a Puma process has not reported to its master for 60 seconds, because it could not run any Ruby code. Reasons: too little CPU (*throttled*), no memory, or a C library that does not let go. This is **not** a limit for long requests. For these, set time limits at the database and at each HTTP call, and take the gem `rack-timeout` as the last net.
 - **Connections to the database:** processes × threads × containers. With 2 × 3 × 5, these are 30.
 
 **Memory that grows slowly** is often not a leak, but holes in the memory (*fragmentation*) by the C library. The part of the C library that hands out memory is called the **allocator**. The usual remedy is another allocator, **jemalloc**:
@@ -190,7 +197,7 @@ Show or change the content: `bin/rails credentials:edit`.
 **The key is lost for ever. What now?**
 
 1. Write down **what** was in the box. The code tells you: `grep -rn 'credentials' app config lib` shows each name that somebody asks for.
-2. Get new passwords and keys from each provider: database, mail, payment. Switch the old ones off.
+2. Look first whether the old version is still running. If so, nothing is lost: `docker exec NAME printenv RAILS_MASTER_KEY` shows the key. If not, get new passwords and keys from each provider: database, mail, payment. **Leave the old ones valid** until the new version runs (after step 6), and only then switch them off.
 3. On a computer with the project, put the old box away: `mv config/credentials.yml.enc /tmp/`.
 4. Make a new box. The command needs an editor, and `EDITOR` names it. If there is no key, it makes a new one in `config/master.key`:
 
@@ -227,6 +234,12 @@ step **The jobs** start from the same image too, with another command. This is t
 | Web | `bin/rails server`, or `bundle exec puma` | Always |
 | Jobs | `bin/jobs` (Solid Queue), or `bundle exec sidekiq` | Always, as an own service |
 
+**Does the build need Node.js?** Look into the project. With *import maps* and *Propshaft*: no. With a `package.json`, or with the gems `terser` or `uglifier`: yes, but only in the build stage.
+
+:::danger[db:schema:load is not a migration]
+`bin/rails db:schema:load` makes all tables **new** from `db/schema.rb`. This is quick for an empty database, and it deletes the data of a filled one. `db:migrate` runs only the open changes. Rails refuses the dangerous commands in production with `ProtectedEnvironmentsError`. Then check where you are connected, and do not switch this protection off.
+:::
+
 Our lab application is too small for this: it has no database, no jobs and no styles. For a usual one, these lines come into the build stage, after `bundle install`, and the result goes into the last stage:
 
 ```dockerfile
@@ -250,14 +263,16 @@ docker run -d --name jobs --env-file prod.env shop bin/jobs
 - **The finished files** lie in `public/assets`, with a hash in each name, so browsers may keep them for a year. Somebody must hand them out: Puma itself, nginx or a CDN. Pages without any style mean that nobody does it. Older Rails needs `RAILS_SERVE_STATIC_FILES=1`.
 - **It works in development and fails at the start in production:** in production, Rails loads **all** files at the start. If the name of a file does not fit the class in it, there is a `Zeitwerk::NameError`. `bin/rails zeitwerk:check` in the pipeline finds it early.
 - **Several copies start at the same time?** Rails puts a lock on the database, so the migrations run only once. The others do not wait. They stop with `ConcurrentMigrationError` and must be started again. It is better to have an own step for it.
+- **A column goes away.** Rails learns the columns of each table at the start. So a running process can still name a column that no line of the code uses. Three releases: first `self.ignored_columns += ["nickname"]` in the model, for web **and** jobs. The next one deletes the column. A later one removes the line.
 - **An index on a large table** locks it, and nobody can write for minutes. In PostgreSQL, Rails can build it beside the normal work: `disable_ddl_transaction!` in the migration, and `add_index :orders, :customer_id, algorithm: :concurrently`. If this breaks off, a broken index stays behind, and must be deleted first.
-- **`bin/docker-entrypoint`**: Rails makes a Dockerfile and this script by itself. It runs `db:prepare` when the server starts.
+- **`bin/docker-entrypoint`**: Rails makes a Dockerfile and this script by itself. It runs `db:prepare` when the server starts. The Dockerfile of Rails 8 also starts `bin/thrust` before Puma: a small proxy on port 80 that compresses and caches files. Behind an ingress and a CDN you can leave it out.
+- **`tmp/cache` of Bootsnap:** translated Ruby files for a quicker start. Fill it in the build with `bundle exec bootsnap precompile app/ lib/`. An empty volume over `tmp` hides it again.
 - **The health check** is `/up`. It only says "the program has started", nothing about the database.
 - **Solid Queue, Solid Cache, Solid Cable:** since Rails 8, jobs, cache and messages can live in the database. So a new application may have no Redis at all. That is one system less to run, and a job is saved together with the data that it belongs to. Sidekiq with Redis can do many more jobs per second.
 
 ### Host names and HTTPS
 
-Rails can check the name in the address. If `config.hosts` is set and the name is not in it, the answer is **403**, with `Blocked host` in the log. This happens with a new domain name, and with health checks that use the IP address.
+Rails can check the name in the address. This protects against requests with a false name, which could otherwise get into links and mails. If `config.hosts` is set and the name is not in it, the answer is **403**, with `Blocked host` in the log. This happens with a new domain name, and with health checks that use the IP address.
 
 `config.force_ssl = true` sends every HTTP request to HTTPS. Behind a proxy that ends HTTPS, Rails must believe it, or you get an **endless circle**: "too many redirects". The proxy sends `X-Forwarded-Proto: https`, or the developers set `config.assume_ssl = true`.
 
@@ -267,8 +282,8 @@ Rails can check the name in the address. If `config.hosts` is set and the name i
 | --- | --- |
 | `config.ru` and no folder `config/` | A small application, for example with **Sinatra**. `config.ru` is the common start file of all Ruby web programs |
 | Unicorn, Passenger | Older web servers. Unicorn has only processes, one request for each |
-| Capistrano (`Capfile`) | The old way: copies releases over SSH, and switches a link |
-| **Kamal** (`config/deploy.yml`) | The new way from the makers of Rails: containers on normal servers, over SSH |
+| Capistrano (`Capfile`) | The old way: copies releases over SSH, and switches a link. `releases/` has one folder for each version, `current` is the link, `shared/` has logs, uploads and settings |
+| **Kamal** (`config/deploy.yml`) | The new way from the makers of Rails: containers on normal servers, over SSH. It starts the new container, asks its health address, and then its proxy switches over. If a whole server dies, nobody moves the containers |
 | `Procfile` | The way of Heroku: one line for each service, for example `web:` and `worker:` |
 
 ## Worked example
@@ -594,9 +609,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Logs** should go to the output of the container. New applications do it. In old ones, `RAILS_LOG_TO_STDOUT=1` helps, or the log fills the file `log/production.log`.
+- **How long did the guest wait before Rails began?** The proxy writes the time of arrival into the header `X-Request-Start`. The difference is the waiting time for a free thread.
 - **Puma has a control port** (`activate_control_app`) with numbers such as `backlog`, the number of waiting requests. This is the best number for an alarm. `pool_capacity` says how many threads are free. At 0, nobody is.
 - **`idle in transaction`** in the list of the database (`pg_stat_activity`): the program has begun a change and now does something else, for example it calls the bank. During this time, it holds a connection and locks. The call belongs outside of the transaction. As a net, PostgreSQL can end such sessions: `idle_in_transaction_session_timeout`.
-- **Sidekiq** gets SIGTERM and has 25 seconds to finish its jobs. After that, it puts them back into Redis. So give it at least 30 seconds.
+- **Sidekiq** gets SIGTERM and has 25 seconds to finish its jobs. After that, it puts them back into Redis. So give it at least 30 seconds. Its web page shows all jobs with their data, and everybody can delete them there. It has **no login** of its own, so open it only for administrators.
 - **A failed job** is not lost. Sidekiq tries it again with longer and longer pauses, 25 times in about three weeks. Then it goes to the *dead* list, from where you can start it by hand. This also means: a job can meet a **newer** program than the one that made it. So developers add a new argument first as optional, and send it only in the next version.
 - **Redis for jobs must never throw anything away:** `maxmemory-policy noeviction`. For a cache, the opposite is right (`allkeys-lru`). So use two of them. With one Redis for both, jobs disappear silently when the memory is full.
 

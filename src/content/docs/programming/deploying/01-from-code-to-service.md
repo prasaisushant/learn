@@ -130,6 +130,8 @@ and choose the wallpaper. For your work the difference matters: a framework
 decides how the program starts, where its settings are and which port it opens.
 So "it is a Spring Boot application" tells you much more than "it is Java".
 
+**How do you see that it is only a library?** `package.json` has `main` and `files`, but no start command, there is no port, and the pipeline ends with `npm publish`. Nothing is deployed then. The services that use it raise the version and are deployed themselves.
+
 ### Manifest and lock file
 
 These two are confused very often, and it costs money.
@@ -195,6 +197,10 @@ the short form for daily work:
 | Bytecode | Java, Kotlin, C# | `.jar` or `.dll` files | The runtime in the right version |
 | Source text | JavaScript, PHP, Ruby, Python | The source code and its libraries | The runtime in the right version |
 | For the browser | React, Vue, Angular | A folder with HTML, CSS and JavaScript | Only a web server |
+
+**What does this mean for faults?** The compiler of Go, Rust, Java or C# refuses a misspelled variable at once. Python, Ruby, PHP and plain JavaScript only notice it when this line **runs**, perhaps weeks later, in the only place where nobody looks: the handling of an error. So their pipeline needs a *linter* (it reads the code and searches for typical mistakes) and tests that really run the code.
+
+**And for secrets?** Whoever gets the result can read it: Python and JavaScript directly, Java and .NET with a tool that turns it back into source text, Go and Rust with much more work. So a password never belongs into the program, in any family.
 
 We can look at the difference. In the lab you build the same small web service in
 Java and in C. The tool `file` says what a file is:
@@ -299,6 +305,18 @@ deliver something that nobody has tested.
 
 **Everything in a variable is text.** This is a trap for switches. `FEATURE=false` is the text "false", and in JavaScript every text that is not empty counts as true. So `if (process.env.FEATURE)` switches the feature **on**. The quick help is to remove the variable. The real repair is a comparison in the code: `process.env.FEATURE === 'true'`.
 
+**Five traps with variables.** They cost hours, because the value looks right:
+
+| Trap | Example | Remedy |
+| --- | --- | --- |
+| Special signs in a password that stands **in an address** | `postgres://user:p@ss@db/shop`: the program takes `ss@db` as the server | Write the signs in code: `@` is `%40`, `/` is `%2F`, `#` is `%23`, `:` is `%3A`. Or give name and password as separate settings |
+| Quotation marks in an `--env-file` | `A="yes"`: Docker passes the marks on, the value has five characters. Compose removes them | No quotation marks in such files |
+| A dollar in a Compose file | `PASSWORD: pa$word` loses its end, because Compose looks for a variable `word` | Write `$$`, or better, put the password into a file |
+| Set, but empty | `PROXY=` is not the same as no `PROXY`. Many programs take the empty text as the value | Remove the variable completely |
+| No unit | `TIMEOUT=5`: five seconds or five milliseconds? An update of the library can change it | Put the unit into the name (`STOCK_TIMEOUT_MS`) or the value (`5s`) |
+
+**Switches that work while the program runs** are called **feature flags**. The program asks a table or a service each time: is the new checkout on? So you can switch off a faulty function in seconds, without a deployment, or open it to a few guests first. The price: old flags that nobody removes, and combinations that nobody has tested.
+
 ### What a good service does
 
 Languages differ, but a service that is easy to run always does the same things.
@@ -327,7 +345,9 @@ Long errors look different in each language, and the important line is not alway
 | Java, C# | The last `Caused by` or the innermost error, then the first line of your own project |
 | Python | The **last** line is the error. The calls stand above it, the newest at the bottom. `KeyError: 'DB_URL'` with `os.environ` above it means: this variable is not set |
 | Go | The first line. Below `goroutine 1` stands the place |
-| JavaScript, PHP, Ruby | The first line, and below it the first file of your own project |
+| JavaScript (Node.js) | The line that begins with `Error:` or `TypeError:`. It is **not** the first one: above it stand a file name, a line of the code and a `^`. Below it, the first file of your own project |
+| PHP, Ruby | The first line, and below it the first file of your own project |
+| Rust | `panicked at src/main.rs:12:41`: file, line and column. The exit code is 101 |
 
 When a program does not start, the **kind** of the error tells you which of the
 five places is broken:
@@ -344,6 +364,8 @@ five places is broken:
 | `EACCES`, `Permission denied` on a port | Settings | Ports below 1024 are for root on a normal system |
 | `ECONNREFUSED`, `Connection refused` | Settings | The program runs, but its database or other service does not answer at this address |
 | `NumberFormatException`, `invalid port` | Settings | A value has the wrong form |
+
+**Folders that are empty after the clone?** If the repository has a file `.gitmodules`, some folders are only pointers to other repositories (*submodules*). The build then says, for example, `does not contain a CMakeLists.txt file`. `git submodule update --init --recursive` fetches them. In GitHub Actions, it is `submodules: recursive` below `with:` of `actions/checkout`, in GitLab the variable `GIT_SUBMODULE_STRATEGY: recursive`.
 
 ## Worked example
 
@@ -399,7 +421,7 @@ We did not read the program. We read four lines.
 | Ruby | `ENV[`, `ENV.fetch` |
 | C, C++ | `getenv` |
 
-A file `.env.example` is a gift: it lists all settings with example values.
+A file `.env.example` is a gift: it lists the settings with example values. But somebody wrote it by hand, so something may be missing or old. Compare it with the places in the code that read the environment (`grep -rn 'process.env' .` for Node.js), and with the variables of the running service.
 
 ## Demo lab
 
@@ -642,7 +664,7 @@ There are two faults. The second one appears only after you have repaired the fi
 One rule for this task: do not type the command from step 4 again. First write down all settings of the container, then change **only** what is wrong. In real life, the other settings are there for a reason. This shows the image, the variables and the command:
 
 ```bash norun
-docker inspect -f '{{.Config.Image}} {{.Config.Env}} {{.Config.Cmd}}' stock
+docker inspect -f '{{.Config.Image}} {{.Config.Env}} {{.Config.Cmd}} {{.HostConfig.Binds}} {{.HostConfig.PortBindings}}' stock
 ```
 
 <details>

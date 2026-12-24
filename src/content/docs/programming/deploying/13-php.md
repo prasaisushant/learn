@@ -89,12 +89,12 @@ flowchart LR
   W1 --> D[("Database, Redis")]
 ```
 
-Everything that must survive a request is **outside** of the worker: database, Redis, files.
+Everything that must survive a request is **outside** of the worker: database, Redis, files. Only the OPcache is shared, and it contains the program, not the data.
 
-**The login is such a thing.** PHP keeps it in a **session**. By default, this is a small **file on the local disk** (`session.save_handler = files`). With one server, nobody notices. With two containers, the login is lost at random, because each one looks into its own files. Before you start a second copy, move the sessions to Redis or to the database (in Laravel: `SESSION_DRIVER=redis`).
+**The login is such a thing.** PHP keeps it in a **session**. By default, this is a small **file on the local disk** (`session.save_handler = files`). With one server, nobody notices. With two containers, the login is lost at random, because each one looks into its own files. Before you start a second copy, move the sessions to Redis or to the database (in Laravel: `SESSION_DRIVER=redis`). Laravel shows such a lost session also as `419 Page Expired` when somebody sends a form.
 
 The file has a second surprise: PHP **locks** it during the whole request. If one user opens four tabs, the four requests wait for each other, and four workers are busy for one person. The developers can close the session early with `session_write_close()`.
- Only the OPcache is shared, and it contains the program, not the data.
+
 
 ## In depth
 
@@ -108,7 +108,7 @@ The file has a second surprise: PHP **locks** it during the whole request. If on
 | 8.5 | December 31, 2029 |
 | 8.6 | December 31, 2030 |
 
-(As of December 2026.) A new version comes at the end of each year. It gets four years of updates, and in the last two only for security. The jump inside of 8 is usually small. The jump from 7 to 8 often needs work, and there is a lot of PHP 7.4 still running, without updates since 2022.
+(As of December 2026.) A new version comes at the end of each year. It gets four years of updates, and in the last two only for security. The jump inside of 8 is usually small. The jump from 7 to 8 often needs work, and there is a lot of PHP 7.4 still running, without updates since 2022. PHP 5 is harder: the functions `mysql_connect` and `mysql_query` were removed in 7, and no package brings them back. The code must change to PDO or `mysqli`.
 
 ### The images
 
@@ -121,9 +121,14 @@ The file has a second surprise: PHP **locks** it during the whole request. If on
 
 All of them also exist with `-alpine`. Take the normal Debian variant, unless you have tested Alpine with all your extensions: the packages have other names there, and some conversions of letters work differently.
 
+**With Apache, only the start page works?** The rules in `.htaccess` need two things: the module (`a2enmod rewrite`) and the permission `AllowOverride All` for this folder.
+
 In the Apache image, each connection gets a whole process with PHP inside, also for a picture. So it needs more memory for the same number of guests than nginx with PHP-FPM.
 
-**FrankenPHP** is a newer way: web server and PHP in one program. It can also keep an application in memory between requests ("worker mode"). Then the rule "it forgets everything" is not true any more, and the program must be made for it.
+**FrankenPHP** is a newer way: web server and PHP in one program. It can also keep an application in memory between requests ("worker mode"). Then the rule "it forgets everything" is not true any more, and the program must be made for it. Two things to know before you take it:
+
+- It contains the web server Caddy, which fetches certificates by itself as soon as it knows a domain. Behind an ingress, say `SERVER_NAME=:8080`, so that it speaks only HTTP.
+- It uses threads. Extensions of a normal image do not load there. Build them again in the new image, and check that each one allows threads (*ZTS*, thread-safe).
 
 **Extensions** are parts of PHP that are written in C, for example for MySQL. In the official images, you add them yourself:
 
@@ -132,6 +137,10 @@ RUN docker-php-ext-install pdo_mysql
 ```
 
 This compiles the extension. Some need a system library before (`apt-get install libzip-dev` for `zip`). If one is missing, the error comes only when it is used: `could not find driver`, or `Call to undefined function ...`. `php -m` lists what is there.
+
+Extensions such as `redis` and `imagick` do not come with PHP: `pecl install redis`, then `docker-php-ext-enable redis`. One extension must **not** be in production: `xdebug`, the tool for developers. It makes PHP several times slower.
+
+**`SQLSTATE[HY000] [2002] No such file or directory`** is not about a missing extension. With the name `localhost`, PHP looks for a MySQL on its own machine, through a socket file. In a container, there is none. Write the name of the database service.
 
 ### php.ini: the image comes without one
 
@@ -196,8 +205,12 @@ request_terminate_timeout = 30
 ```
 
 - `[global]` holds settings for PHP-FPM itself. The one here is about the stop, see [below](#in-production).
-- `[www]` is the name of the pool. It must be the same as in the file of the image. Otherwise, you make a second pool.
+- `[www]` is the name of the pool. It must be the same as in the file of the image. Otherwise, you make a second pool. On an old server with several sites, this is what you want: one pool for each site, with its own `user` and its own `listen`. Then one broken site cannot read the files of the others.
 - `${FPM_CHILDREN}` is replaced by an environment variable at the start. The **name** is our own invention. The Dockerfile sets it to 8, and you can change it for each container.
+
+:::caution[On a normal server, the variables do not arrive]
+PHP-FPM hides its environment from the workers by default (`clear_env = yes`). A variable in the systemd service is then empty in the program, although everything looks right. Pass each one on in the pool: `env[API_KEY] = $API_KEY`. The official image has `clear_env = no`, so there it works.
+:::
 
 And the other side: 13 workers can hold 13 connections to the database. With 10 containers, these are 130. Normally, PHP closes the connection after each request. With **persistent connections** (`PDO::ATTR_PERSISTENT`), each worker keeps its own, also at night. That saves time, but an open transaction of one guest can reach the next one.
 
@@ -255,6 +268,8 @@ composer install --no-dev --classmap-authoritative --no-interaction
 | `--no-interaction` | Never asks a question. Important in a pipeline |
 
 Composer checks whether the PHP version and the extensions fit. The image `composer:2` has other extensions than your final image, and then says `requires ext-gd ... is missing`. Use `--ignore-platform-req=ext-gd` for exactly this one, and test the final image with `composer check-platform-reqs`.
+
+The developers can also write `config.platform.php` into `composer.json`, for example `8.5.0`. Then `composer update` on any laptop calculates for this version.
 
 ### One address, one script
 
@@ -333,6 +348,7 @@ Compose does the same with `target:`. If the program must write, for example upl
 | --- | --- | --- |
 | **502**, `Connection refused` | The door to PHP-FPM is closed | Does it run? Port 9000 or a socket file? |
 | **502**, `upstream prematurely closed` | The worker died in the middle | Memory, `request_terminate_timeout`, a fault in an extension |
+| **502**, `upstream sent too big header` | The headers of the answer, mostly cookies, are too large | `fastcgi_buffer_size` and `fastcgi_buffers` for now, smaller cookies for good |
 | **504** | PHP needs longer than nginx waits (60 seconds) | `fastcgi_read_timeout`, and why it is so slow |
 | `File not found.` | PHP is there, but not the script | `SCRIPT_FILENAME` |
 | **413** | nginx refuses the size | `client_max_body_size`, default 1 MB |
@@ -352,6 +368,8 @@ step The second gate is in PHP. If the request is too large, PHP throws **everyt
 step The third gate looks at each file. If one is too large, the program gets an error code 1 for it, and must tell the visitor. | b>c "" orange | hi c
 ```
 
+PHP writes each upload completely into a temporary folder, normally `/tmp`, before the program starts. With a read-only file system, `/tmp` needs a writable volume, large enough for all uploads at the same time.
+
 ### Laravel, Symfony, WordPress
 
 | | Laravel | Symfony | WordPress |
@@ -365,12 +383,20 @@ step The third gate looks at each file. If one is too large, the program gets an
 
 (From the documentation, not tested in our lab.)
 
-- **`php artisan optimize` reads all variables and writes them into a file.** After that, changed variables have no effect. So call it **at the start of the container**, not in the Dockerfile. There is a second effect: the function `env()` then gives nothing any more in the program. It may stand only in the files of the folder `config/`. If everything works on the laptop, and settings are empty in production, look for this.
-- **`APP_DEBUG=true`** in production shows all settings on each error page, with the passwords.
+- **Laravel's pictures give 404:** `public/storage` is only a link to `storage/app/public`. `php artisan storage:link` makes it. Call it in the Dockerfile or at the start.
+- **`Class "...ServiceProvider" not found` only in the image:** `COPY . .` has brought the list of packages from a laptop (`bootstrap/cache/*.php`), with tools that `--no-dev` leaves out. Put `bootstrap/cache/*.php` and `vendor` into `.dockerignore`.
+- **Symfony is different:** it reads its variables at run time, so `cache:warmup` belongs into the build, with `APP_ENV=prod`.
+
+- **`php artisan optimize` reads all variables and writes them into a file.** After that, changed variables have no effect. So call it **at the start of the container**, not in the Dockerfile. There is a second effect: Laravel then does not read the file `.env` any more. The function `env()` finds only real variables of the system, and nothing that stands only in `.env`. So it should be used only in the files of the folder `config/`.
+- **`APP_DEBUG=true`** in production shows all settings on each error page, with the passwords. In Symfony, it is `APP_ENV=dev`: then the page `/_profiler` shows requests, settings and SQL to everybody.
 - **`APP_KEY`** is the key for cookies. It must be the same in all copies, and must not change. You know this from [.NET](/programming/deploying/08-dotnet-production/#several-copies).
 - **Workers of a queue** (`queue:work`) are programs that keep running. They know nothing of a new version until they are started again. Each one is a container of its own. On a normal server, the release script calls `php artisan queue:restart`. Each worker then finishes its job and ends, and Supervisor or systemd starts it again.
 - **A job runs twice?** Laravel gives a job to a second worker if the first one has not finished after `retry_after` seconds (90 by default). So `retry_after` must be longer than the longest job, and longer than the `--timeout` of the worker. And a job should do no harm if it runs twice.
+- **A job has failed for good?** It lies in the table `failed_jobs`. `php artisan queue:failed` shows the list. Repair the cause, then `php artisan queue:retry ID` (or `all`).
+- **Maintenance mode only in one copy?** `php artisan down` writes a file. With `APP_MAINTENANCE_DRIVER=cache` and a common cache, it counts for all.
 - **WordPress** installs updates and plugins by writing into its own folder. This does not fit to containers. Either you put plugins into the image and set `DISALLOW_FILE_MODS`, or you leave it on a server with a volume, and make good backups. Old plugins are the most frequent way in for attackers.
+- **WordPress has no clock of its own.** It works off its tasks when a visitor comes. Better: `DISABLE_WP_CRON` as `true` in `wp-config.php`, and a cron job with `wp cron event run --due-now`. (`wp` is the command line tool WP-CLI.)
+- **WordPress moves to another address:** it is in the database. Do not replace it with a text editor or `sed`, because many values also store their length. `wp search-replace OLD NEW` does it right.
 
 ## Worked example
 

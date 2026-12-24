@@ -43,6 +43,8 @@ step The repair: both copies read the **same key** from a common place. | c1>k1 
 The part of ASP.NET Core that makes and keeps these keys is called **data protection**. By default, it writes them into a folder inside the container. This has two
 results: two copies have different keys, and each new version of the container **throws all users out**.
 
+The keys also protect **forms**. Whoever has opened a form before the restart and sends it afterwards gets an error, and the log says `The antiforgery token could not be decrypted`.
+
 :::tip[First visit?]
 Do steps 1 to 4 of the [lab](#demo-lab): the problem with the login, and its repair. Then read [memory](#memory) and [stuck threads](#stuck-threads).
 :::
@@ -110,13 +112,14 @@ step Then environment variables. This is your place. | b>c "covered by" blue | h
 step Last, the arguments of the command. | c>d "covered by" blue | hi d
 ```
 
-- The environment comes from `ASPNETCORE_ENVIRONMENT`. Usual values: `Development`, `Staging`, `Production`.
-- **Never set `Development` in production.** Then errors show source code and settings to every visitor.
+- The environment comes from `ASPNETCORE_ENVIRONMENT`. Usual values: `Development`, `Staging`, `Production`. **A program without a web part** (a worker) does not read this variable. For it, the name is `DOTNET_ENVIRONMENT`. If it is missing, the worker runs with the settings for production, without a word, also on the test stage.
+- **Never set `Development` in production.** Then errors show source code and settings to every visitor. If the page `/swagger` answers 404 in production, this is intended. It is switched on only for developers.
 - `:` in the program becomes `__` in a variable. `Logging:LogLevel:Default` becomes `Logging__LogLevel__Default`.
 - Lists have numbers: `Servers__0`, `Servers__1`.
 - The database is usually in `ConnectionStrings__NAME`. This contains a password, so it is a secret.
 - The program **watches** these files and reads them again when they change. For this it needs an `inotify` instance of the kernel, and Linux gives each user only 128. All pods on a server with the same user number share them. The message is `The configured user limit (128) on the number of inotify instances has been reached`. In containers the files never change, so switch it off: `DOTNET_hostBuilder__reloadConfigOnChange=false`.
 - **After an update of the SQL Server library**, the program may suddenly refuse the certificate of the database. Newer versions encrypt by default, and they check who is at the other end. The right repair is a certificate that the image trusts. `TrustServerCertificate=true` in the connection string switches the check off. This is a risk, so use it for hours, not for years.
+- **`Integrated Security=true`** in the connection string means "log me in as the Windows user of this process". In a Linux container, there is none. Ask for a login with a password as a secret, or for a cloud identity. The hard way is Kerberos in the container.
 - Secrets as files, for example from Kubernetes: the program must read the folder (`AddKeyPerFile`). Ask the developers.
 
 Useful variables without a section:
@@ -132,16 +135,24 @@ Useful variables without a section:
 
 The proxy ends HTTPS and speaks plain HTTP with the program. So the program believes two false things: that the user came with `http`, and that every user has the address of the proxy.
 
-The effects: links and redirects to `http://`, logins with Microsoft or Google fail with "redirect URI does not match", the log has only one address.
+**`Unable to configure HTTPS endpoint. No server certificate was specified`:** on the laptop, the SDK has made a certificate for developers. The container has none. Usually HTTPS ends at the proxy, so remove `ASPNETCORE_HTTPS_PORTS`. If the container must do it itself, mount a real one and set `Kestrel__Certificates__Default__Path` and `Kestrel__Certificates__Default__Password`.
+
+The effects: links and redirects to `http://`, logins with Microsoft or Google fail with "redirect URI does not match", the log has only one address. The worst one is **"too many redirects"**: the program sends every `http` visitor to `https`, the proxy brings them back as `http`, for ever. Two ways out: the headers below, or the developers take `UseHttpsRedirection` out, and only the proxy redirects.
 
 Two sides must work together:
 
 1. The proxy **sends** the truth in the headers `X-Forwarded-For` (who) and `X-Forwarded-Proto` (http or https).
-2. The program **believes** them. By default, it does not, because every visitor could write such headers. `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` switches it on, for every sender. Do this only if nobody can reach the program without passing the proxy. The stricter way is a list of trusted proxies in the code.
+2. The program **believes** them. By default, it does not, because every visitor could write such headers. `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` switches it on, for every sender. Do this only if nobody can reach the program without passing the proxy. The stricter way is a list of trusted proxies in the code. If the code has `UseForwardedHeaders` **without** such a list, it believes only a proxy on the same machine. In a cluster, this is never the case, and the log says `Unknown proxy: 10.42.0.7:41234` (level Debug). The developers must add the addresses of the ingress.
 
-Two limits often surprise: nginx refuses uploads over **1 MB** (error 413, `client_max_body_size`), Kestrel refuses them over about **28.6 MB**. For a large upload, both must be raised.
+**The program lives under a path,** for example `/billing`, and all pictures and links are broken: it must know this. The developers write `UsePathBase("/billing")`, and the proxy passes the path on **unchanged**.
+
+Two limits often surprise: nginx refuses uploads over **1 MB** (error 413, `client_max_body_size`), Kestrel refuses them over about **28.6 MB**. For a large upload, both must be raised. A third one hits **single users only**: 502, and nginx writes `upstream sent too big header`. Their login cookie carries all their groups and has become too large. Raise `proxy_buffer_size` and `proxy_buffers` for now. For good, the developers put less into the cookie.
 
 **gRPC** is a way for services to call each other, and it needs **HTTP/2**. On a port without HTTPS, Kestrel speaks only the old HTTP/1.1, unless the settings say `Http2` for this port: `Kestrel__Endpoints__Grpc__Url=http://0.0.0.0:8081` and `Kestrel__Endpoints__Grpc__Protocols=Http2`. The proxy must also know it. In nginx, it is `grpc_pass` instead of `proxy_pass`. In an Ingress of Kubernetes, it is usually an annotation such as `backend-protocol: "GRPC"`.
+
+:::caution[The first endpoint switches off port 8080]
+As soon as one `Kestrel__Endpoints__...` is set, Kestrel forgets the normal port. The web pages and the health checks are dead, and the log says `Overriding address(es) 'http://*:8080'`. So always name both: also `Kestrel__Endpoints__Web__Url=http://0.0.0.0:8080`.
+:::
 
 ### Several copies
 
@@ -167,7 +178,9 @@ docker run -d --name shop2 -v shop-keys:/home/app/.aspnet/DataProtection-Keys IM
 
 The second line gives the empty volume to user 1654. We tested it: a login at the first copy also counts at the second one. In Kubernetes, the volume must be one that several pods can use at the same time.
 
-The keys belong into a safe place: with them, somebody can make a cookie for any user. The warning `No XML encryptor configured` says that the key is a readable file.
+The keys belong into a safe place: with them, somebody can make a cookie for any user. The warning `No XML encryptor configured` says that the key is a readable file. **Never lose them either.** If they lie in Redis, take one that saves to the disk and never throws anything away, not the Redis for the cache, and make a backup. Logins come back, but data in the database that were encrypted with these keys are lost for ever.
+
+Old ASP.NET on Windows has the same thing under another name: `<machineKey>` in `web.config`. All servers of a group need the same one.
 
 Three details of the keys: a new one is made about every 90 days, old ones stay for old cookies, and so **never delete the folder** as a cleanup.
 
@@ -199,6 +212,8 @@ If, in contrast, the memory **outside** of the heap grows, the kernel kills the 
 | Aim | Little memory | High throughput |
 | Memory | Less | More, since .NET 9 it adapts to the load |
 
+The objects have ages here too: *Gen 0* is new and cleaned cheaply, *Gen 2* is old and expensive. Objects over 85 KB go into an own area, the *large object heap* (LOH). The adapting is called **DATAS**. It saves memory in quiet times and can cost a little speed. `DOTNET_GCDynamicAdaptationMode=0` switches it off.
+
 This explains a strange effect: you raise the CPU limit from 1 to 2, and the program needs more memory. If memory is more important than speed, set `DOTNET_gcServer=0`.
 
 Another trap: numbers in the `DOTNET_GC...` variables are **hexadecimal**. `DOTNET_GCHeapHardLimitPercent=50` means 80 percent, because 0x50 is 80. For 50 percent, write `32`.
@@ -224,7 +239,7 @@ You prove it with `dotnet-stack`: many threads stand in the same place, with `Ta
 
 ### Two faults of programs that run for long
 
-**No free connections: `Cannot assign requested address`.** A program calls another service and makes a `new HttpClient()` each time. Each one opens a new connection, and Linux keeps a closed connection for a while (`TIME-WAIT`). After some thousand calls, no port is left. In the container, `ss -s` shows the number. The repair in the code is **one** shared `HttpClient`, or `IHttpClientFactory`. One that lives for ever has the opposite fault: it never asks DNS again. `PooledConnectionLifetime` sets how long a connection may live.
+**No free connections: `Cannot assign requested address`.** A program calls another service and makes a `new HttpClient()` each time. Each one opens a new connection, and Linux keeps a closed connection for a while (`TIME-WAIT`). After some thousand calls, no port is left. The image has no tool to see it, so look from beside: `docker run --rm --network container:NAME nicolaka/netshoot ss -s`. The repair in the code is **one** shared `HttpClient`, or `IHttpClientFactory`. One that lives for ever has the opposite fault: it never asks DNS again. `PooledConnectionLifetime` sets how long a connection may live.
 
 **One bad message stops the worker.** By default, an error that nobody catches in a background service ends the whole program. It starts again, takes the same message, and ends again. Such a message is called a **poison message**. The repair: catch the error for each message, try it three times, then put it into a separate queue, the **dead-letter queue**, and raise an alarm. There is a setting that ignores such errors. Do not use it: then the process is alive, but its loop has ended and does nothing.
 
@@ -235,7 +250,7 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => fa
 app.MapHealthChecks("/health/ready");
 ```
 
-`Predicate` chooses which tests run. For `live`, none: it only says "I answer". For `ready`, all the registered ones. The answer is `Healthy` with status 200, or `Unhealthy` with 503. There is no standard path as in Spring Boot, so ask, or search the code for `MapHealthChecks`.
+`Predicate` chooses which tests run. For `live`, none: it only says "I answer". For `ready`, all the registered ones. The answer is `Healthy` with status 200, or `Unhealthy` with 503. There is a third one, `Degraded` ("I work, but not well"). It also gives **200**, so a monitor that looks only at the number stays green. There is no standard path as in Spring Boot, so ask, or search the code for `MapHealthChecks`.
 
 ### Tools for a sick program
 
@@ -290,20 +305,35 @@ To get a dump at a crash, set `DOTNET_DbgEnableMiniDump=1` and `DOTNET_DbgMiniDu
 | `dotnet ef migrations script --idempotent` | Writes an SQL file that somebody can read. `--idempotent` means: running it twice does no harm |
 | `dotnet ef migrations bundle` | Makes one executable file. **Good for pipelines**, as an own step before the update |
 
+**Three traps with Entity Framework:**
+
+- **Good in the test, `Execution Timeout Expired` in production.** Each command may take 30 seconds, and the real table is larger. Give the migration step a longer time.
+- **`There is already an object named ...` at the first migration:** the database was once made without migrations. Compare the tables, then write the first migration as "already done" into the table `__EFMigrationsHistory`. First on a copy, and with a backup.
+- **Somebody has changed the program and forgotten the migration.** `dotnet ef migrations has-pending-model-changes` in the pipeline finds it.
+
 ### On Windows with IIS, and on Linux without containers
 
 On **Windows**, IIS takes the requests and starts the program through a module, installed by the *ASP.NET Core Hosting Bundle*. The usual errors:
 
 | Error page | Meaning |
 | --- | --- |
-| 500.19 | `web.config` is not understood, usually the Hosting Bundle is missing |
+| 500.19 | `web.config` is not understood, usually the Hosting Bundle is missing. It must be installed **after** IIS, and then IIS must restart: `iisreset` |
 | 500.30 | The program ended at the start |
 | 500.31 | The right version of the runtime is missing |
 | 502.5 | The process could not be started |
+| 500.32 | A 64-bit program in a 32-bit process. Switch off "Enable 32-Bit Applications" for this pool |
 
 The reason is in the Windows Event Log, or in a file, if you set `stdoutLogEnabled="true"` in `web.config` for a short time.
 
-**How IIS runs a program.** An **application pool** is a fenced area with its own process, `w3wp.exe`, its own user and its own settings. Give each application its own pool. Then a crash or a restart of one does not touch the other. There are two models:
+**How IIS runs a program.** An **application pool** is a fenced area with its own process, `w3wp.exe`, its own user and its own settings. Give each application its own pool. Then a crash or a restart of one does not touch the other. Three settings of a pool are asked for again and again:
+
+| Question | Answer |
+| --- | --- |
+| Which ".NET CLR version"? | "No Managed Code". The other values are for the old .NET Framework |
+| Who is the user? | `IIS AppPool\NAME`. Give it rights only on the folder that it needs: `icacls D:\data /grant "IIS AppPool\desk:(OI)(CI)M"` |
+| Where do I set `ASPNETCORE_ENVIRONMENT`? | At the pool. In `web.config`, the next deployment overwrites it. For the whole machine, it hits all sites |
+
+There are two models:
 
 - **In-process** (the normal one): the program runs **inside** of `w3wp.exe`. This is faster.
 - **Out-of-process:** the program is a process `dotnet` of its own with Kestrel, and IIS passes the requests on to it, like nginx.
@@ -328,6 +358,8 @@ step You delete `app_offline.htm`. The next visitor starts the new version. | f>
 Stopping the application pool, copying and starting it again does the same. Without any break: copy the new version into a **new folder** beside the old one, and then change the path of the site to it. This has a second gain: the way back is only another change of the path.
 
 On **Linux without containers**, it is a normal systemd service with `ExecStart=/usr/bin/dotnet /srv/desk/desk.dll`, `WorkingDirectory=/srv/desk`, `User=desk` and `Environment=Desk__Name=harbour`. The working directory matters: `appsettings.json` is searched there.
+
+**A Windows service** starts in `C:\Windows\System32`, and searches its `appsettings.json` there. The developers must call `AddWindowsService()`, or you give the folder: `--contentRoot D:\desk`.
 
 (This part comes from the documentation, not from our lab.)
 
