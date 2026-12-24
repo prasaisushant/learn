@@ -115,14 +115,14 @@ What you need for daily work with infrastructure.
 
 | Lesson | What you learn |
 | --- | --- |
-| Command-line tools | clap, configuration, signals, output for people and machines |
-| Data formats | serde with JSON, YAML and TOML, binary formats |
-| HTTP clients | reqwest, timeouts, trying again, limits |
-| Web services | axum, shared state, middleware, errors, graceful stop |
-| Databases | sqlx, pools, transactions, migrations |
-| Logs, metrics and traces | `tracing`, Prometheus, OpenTelemetry |
-| gRPC and message queues | Protocol buffers, tonic, workers that do not lose jobs |
-| Building and releasing | Static programs, other platforms, small images, faster builds |
+| [Command-line tools](/programming/rust/35-command-line-tools/) | clap, configuration, signals, output for people and machines |
+| [Data formats](/programming/rust/36-data-formats/) | serde with JSON, YAML and TOML, binary formats |
+| [HTTP clients](/programming/rust/37-http-clients/) | reqwest, timeouts, trying again, limits |
+| [Web services](/programming/rust/38-web-services/) | axum, shared state, middleware, errors, graceful stop |
+| [Databases](/programming/rust/39-databases/) | sqlx, pools, transactions, migrations |
+| [Logs, metrics and traces](/programming/rust/40-observability/) | `tracing`, Prometheus, OpenTelemetry |
+| [gRPC and message queues](/programming/rust/41-grpc-and-queues/) | Protocol buffers, tonic, workers that do not lose jobs |
+| [Building and releasing](/programming/rust/42-building-and-releasing/) | Static programs, other platforms, small images, faster builds |
 
 ### Stage 7: Systems programming
 

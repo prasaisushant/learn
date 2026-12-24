@@ -788,7 +788,7 @@ Select or type your answers, then check them. Aim for at least 8 of 10. Explain 
 
 ## In production
 
-- In Kubernetes, new requests still arrive for some seconds after SIGTERM, until all load balancers know about it. So: first report "not ready", wait a few seconds, then close the door. More under [graceful stop](/programming/rust/#stage-6-tools-and-services).
+- In Kubernetes, new requests still arrive for some seconds after SIGTERM, until all load balancers know about it. So: first report "not ready", wait a few seconds, then close the door. More under [graceful stop](/programming/rust/35-command-line-tools/).
 - Give each request **one** deadline at the beginning, and hand it on. Not 2 seconds for each of five steps.
 - Write down for each `pub async fn` in a library whether it is cancel safe. Tokio does the same.
 - Look through your code for `select!` and `timeout`, and ask the question from the worked example at each one. In a team, this is one of the most valuable reviews.

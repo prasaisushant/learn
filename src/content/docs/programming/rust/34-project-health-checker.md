@@ -1049,5 +1049,5 @@ Select or type your answers, then check them. Aim for at least 8 of 10. Explain 
 ```next
 win You have built a real service: many tasks, clear owners, limits everywhere, a polite end. Stage 5 is done, and it was the hardest one so far.
 hook In stage 6, your programs meet the rest of the world: JSON, databases, metrics, containers. First, a question about manners: why do some command-line tools feel right at once, and others don't?
-/programming/rust/#stage-6-tools-and-services | Stage 6: Tools and services
+/programming/rust/35-command-line-tools/ | Command-line tools
 ```

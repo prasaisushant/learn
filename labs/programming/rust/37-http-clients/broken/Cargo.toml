@@ -1,0 +1,10 @@
+[package]
+name = "supplier"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+fastrand = "2"
+# Without TLS, because the tests only talk to this machine. It builds faster.
+reqwest = { version = "0.13", default-features = false }
+tokio = { version = "1", features = ["full"] }

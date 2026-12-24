@@ -60,4 +60,17 @@ export const rustGroups = [
       '34-project-health-checker',
     ],
   },
+  {
+    label: 'Tools and services',
+    pages: [
+      '35-command-line-tools',
+      '36-data-formats',
+      '37-http-clients',
+      '38-web-services',
+      '39-databases',
+      '40-observability',
+      '41-grpc-and-queues',
+      '42-building-and-releasing',
+    ],
+  },
 ];
