@@ -162,7 +162,7 @@ After this page you can:
 - explain in your own words what `'a` says and what it does not do
 - say when you must write lifetimes, and when they are filled in
 - write functions and structs that give back views
-- read the errors `E0106`, `E0597`, `E0621` and "lifetime may not live long enough"
+- read the errors `E0106`, `E0597` and `E0621`
 - explain what `'static` means, and what it does not mean
 - decide when to own instead of borrowing
 
@@ -391,7 +391,7 @@ Espresso on
 
 Now you also know why `state_name` had to say `&'static str`: there is no reference among the inputs on which the result could hang.
 
-You also meet `'static` as a condition, above all with threads: `T: 'static`. There, it does **not** mean "must live for ever". It means: **"contains no borrowed parts that could expire."** A `String` fulfils this, because it owns everything. A `&'a str` does not. So if the compiler says `argument requires that x is borrowed for 'static`, the solution is hardly ever to write `'static` somewhere. It is: **give an owned value, not a view.**
+You also meet `'static` as a condition, above all with threads: `T: 'static`. (`T` stands for any type. What stands behind the colon is a condition that this type must meet. More on this in [Traits](/programming/rust/17-traits/).) There, it does **not** mean "must live for ever". It means: **"contains no borrowed parts that could expire."** A `String` fulfils this, because it owns everything. A `&'a str` does not. So if the compiler says `argument requires that x is borrowed for 'static`, the solution is hardly ever to write `'static` somewhere. It is: **give an owned value, not a view.**
 
 ### More than one, and conditions
 
@@ -608,7 +608,8 @@ Time limit: 15 minutes. `./12-lifetimes/break.sh`, then `~/rust-labs/12-lifetime
 1. The struct is `Cache { names: Vec<&'static str> }`, and names are pushed that are read at run time. They are not `'static`. The messages say `argument requires that name is borrowed for 'static`.
 2. Ask the question of the design: how long does the cache live? Longer than any single name. **So it must own them.** `names: Vec<String>`, and in `add`: `self.names.push(name.to_string())`.
 3. `longest(&self) -> &str` then needs no lifetimes: rule 3.
-4. All errors had the same cause. Each proposal of the compiler had been right in its place. But no local repair can answer who should own something.
+4. Now one line in `add` complains: `contains` wants a `&String`, and you have a `&str`. Ask instead whether there is one that is equal: `self.names.iter().any(|known| known == name)`. `any` goes through the list, and is `true` as soon as the condition fits once. And the parameter of `add` becomes `name: &str`.
+5. All errors had the same cause. Each proposal of the compiler had been right in its place. But no local repair can answer who should own something.
 
 </details>
 

@@ -225,7 +225,7 @@ You have seen the four classic faults. Look how the three sentences deal with th
 
 And it is not only about memory. A file, a network connection, a lock, a database transaction: all of them must be given back. In Python there is `with`, in Go `defer`, and in Java `try-with-resources` for this. All of them must be **written** by somebody. In Rust, a file closes itself when its owner goes. It is the same rule.
 
-In 2017, a wrong handling of memory at Cloudflare ("Cloudbleed") put pieces of foreign HTTPS sessions into web pages for months. Afterwards, the company wrote its new proxies in Rust. The rule with the key is not an academic idea.
+In 2017, a wrong handling of memory at Cloudflare ("Cloudbleed") put pieces of foreign HTTPS sessions into web pages for months. A program written in C read past the end of its data. The rule with the key alone would not have stopped this one: in Rust, that is the job of the check at each position, which you know from [arrays](/programming/rust/02-values-and-types/#arrays-many-of-one-kind). Together, the two close all four classic faults. Later, the company wrote its new proxy in Rust.
 
 ## Objectives
 
@@ -267,7 +267,7 @@ When you are stuck, ask: *who has the key at this line?*
 
 ### Three ways out
 
-"Value used after move" has three good solutions. Which one is right depends on what you mean:
+"Value used after move" has three good solutions. Which one is right depends on what you mean. (In the first one, a `&String` stands where a `&str` is wanted. Rust converts this by itself. Why, you'll see on the page about [text](/programming/rust/10-strings-and-slices/).)
 
 ```rust
 fn main() {
@@ -587,7 +587,7 @@ end of main
   second is freed
 ```
 
-`drop` is a completely ordinary function from the standard library. Its whole code is: `fn drop<T>(_x: T) {}`. It takes the value and does nothing. Then the scope of its parameter ends. If you understand why this frees the value, you have understood ownership.
+`drop` is a completely ordinary function from the standard library. Its whole code is: `fn drop<T>(_x: T) {}`. (`<T>` and `T` mean: "a value of any type".) It takes the value and does nothing. Then the scope of its parameter ends. If you understand why this frees the value, you have understood ownership.
 
 And after a move, you may give the empty variable a new value. Then it can be used again:
 
@@ -626,7 +626,12 @@ fn write_report() -> std::io::Result<()> {
 cups: 26
 ```
 
-(The `?` means "if it is an error, leave the function with it". It has its page in stage 3.)
+What is new here:
+
+- **`File::create`** makes an empty file. **`write_all`** writes bytes into it, and `b"cups: 26"` is a text as a row of bytes. For `write_all`, one needs `use std::io::Write;`, which switches on the ability to write.
+- **`std::io::Result<()>`** is a `Result` whose error type is already fixed: errors of files and networks. And `()` means that there is nothing to give back if it works.
+- **`?`** means "if it is an error, leave the function with it". It has its page in stage 3.
+- **`Ok(())`** at the end says: it worked, and there is nothing more to say.
 
 Nowhere in this program stands `close`. `file` is the owner of an open file. At the end of `write_report`, also after an error, the owner goes, and the file is closed. This pattern has an ugly name, **RAII** ("resource acquisition is initialization"). Better remember it like this: **the thing cleans up after itself.**
 
@@ -725,7 +730,7 @@ done:  ["Latte for Ada", "Tea for Ben"]
 ## Demo lab
 
 1. `./08-ownership/setup.sh`, then `cd ~/rust-labs/08-ownership`.
-2. Before you compile: read `src/main.rs`, and write next to each of the six places with a comment whether it is a **move**, a **copy** or a **clone**. Then `cargo check`. How many did you get right?
+2. Before you compile: read `src/main.rs`, and write next to each of the six places with a comment whether it is a **move**, a **copy**, or **not allowed at all**. (The clone comes only with your repair.) Then `cargo check`. How many did you get right?
 3. `TASK.md`: repair the four errors. For each, there are the three ways. The rule for this lab: at most **one** `clone`.
 4. `cargo run -q | diff - expected.txt && echo "Same!"`
 5. The bells: the last part of the program contains three values with a bell. Write down in which order they will ring. Then look.
@@ -833,7 +838,7 @@ Time limit: 15 minutes. `./08-ownership/break.sh`, then `~/rust-labs/08-ownershi
 1. `count_long(orders.clone())`: the function only counts. Give it `&orders`, and change the parameter to `&Vec<String>`. (Even better is `&[String]`, which the page about slices explains.)
 2. `for order in orders.clone()`: only looks. `for order in &orders`.
 3. `archive.push(order.clone())` in a loop over the orders, which nobody needs afterwards: `for order in orders { archive.push(order); }`, or without a loop: `let archive = orders;`. Moving a million texts costs 24 bytes.
-4. Compare: `time ./target/release/ownership` before and after.
+4. Compare before and after the repair, and build each time: `cargo build --release -q`, then `time ./target/release/ownership`.
 5. How had it come to this? At each error message, the author had taken the first proposal, `help: consider cloning`. The help is right: it compiles. But it cannot know what you **want**.
 
 </details>

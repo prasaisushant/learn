@@ -239,7 +239,60 @@ true true
 - `*r += 1`: the value **to which** `r` points becomes one larger.
 - `*l == 30` compares two numbers. `l == &30` compares two references, and Rust then compares the values behind them. `l == 30` is an error: a sign is not a number.
 
-At a **dot**, Rust follows by itself: `text.len()` instead of `(*text).len()`. Also in `println!`. That is why you rarely see the `*`. You need it when you assign, calculate or compare.
+Two small errors belong here, because everybody meets them. If you want to lend for changing, but the variable itself is not `mut`:
+
+```rust fails
+fn main() {
+    let cups = 26;
+    let r = &mut cups;
+    *r += 1;
+    println!("{cups}");
+}
+```
+
+```text
+error[E0596]: cannot borrow `cups` as mutable, as it is not declared as mutable
+ --> src/main.rs:3:13
+  |
+3 |     let r = &mut cups;
+  |             ^^^^^^^^^ cannot borrow as mutable
+  |
+help: consider changing this to be mutable
+  |
+2 |     let mut cups = 26;
+  |         +++
+
+For more information about this error, try `rustc --explain E0596`.
+error: could not compile `borrowing` (bin "borrowing") due to 1 previous error
+```
+
+And if you change the variable itself while somebody is still looking at it:
+
+```rust fails
+fn main() {
+    let mut cups = 26;
+    let r = &cups;
+    cups = 30;
+    println!("{r} {cups}");
+}
+```
+
+```text
+error[E0506]: cannot assign to `cups` because it is borrowed
+ --> src/main.rs:4:5
+  |
+3 |     let r = &cups;
+  |             ----- `cups` is borrowed here
+4 |     cups = 30;
+  |     ^^^^^^^^^ `cups` is assigned to here but it was already borrowed
+5 |     println!("{r} {cups}");
+  |                - borrow later used here
+
+For more information about this error, try `rustc --explain E0506`.
+error: could not compile `borrowing` (bin "borrowing") due to 1 previous error
+```
+
+At a **dot**, Rust follows by itself: `text.len()` instead of `(*text).len()`. Also in `println!`. That is why you rarely see the `*`. You need it when you assign (`*l = 5`) or compare with a plain number (`*l == 30`). For `+`, `-`, `*` and `/`, the library also has versions for references: `l + 1` works without a star. So don't learn a list. If the types don't fit, the compiler says so, and mostly proposes the `*` itself.
 
 ### Two writers
 
@@ -665,7 +718,7 @@ fn position_of_best(sales: &[u32]) -> Option<usize> {
 ## Demo lab
 
 1. `./09-borrowing/setup.sh`, then `cd ~/rust-labs/09-borrowing`.
-2. The program manages the queue of the station branch. It has five conflicts, one of each kind from the list above. `TASK.md` says what each part should do.
+2. The program manages the queue of the station branch. It has five faults: four of them are conflicts from the list above, the fifth one is from "No sign to a house that is gone". `TASK.md` says what each part should do.
 3. Take them one after the other. For each error: write the story with the three places in one sentence as a comment, for example: `// first looks into the queue, push wants to change it, first is still used in line 12`.
 4. Only then repair it. Never more than one `clone` in the whole program.
 5. `cargo run -q | diff - expected.txt && echo "Same!"`

@@ -288,7 +288,7 @@ harbour 93 9 true
 | `Clone` | `.clone()` | A real copy |
 | `Copy` | Copy instead of move | Small types, if all fields are `Copy` |
 | `PartialEq` | `==`, `!=` | Comparing, tests |
-| `Eq` | "equality without exceptions" | Keys of a `HashMap`. Not possible with floats, because `NaN != NaN` |
+| `Eq` | "equality without exceptions" | Keys of a `HashMap` (a collection in which you look things up by name, see [Collections](/programming/rust/16-collections/)). Not possible with floats, because `NaN != NaN` |
 | `Hash` | A checksum | Keys of a `HashMap` |
 | `PartialOrd`, `Ord` | `<`, `>`, sorting | Sorting. Compares field by field, from top to bottom |
 | `Default` | `Type::default()` | A start value: 0, `""`, `false`, empty list |
@@ -437,6 +437,8 @@ Some(Percent(80)) None
 
 - `mod tank { ... }` is a **module**, a room with its own door. What is in it is private, unless `pub` (public) stands in front.
 - The type is `pub`, but its field is not. From outside, nobody can write `Percent(130)`. The only way in is `Percent::new`, and it checks.
+- `get(self)` may take the whole value, because `Percent` is `Copy`: it gets a copy.
+- A module does not see the `use` lines above it. If it needs one, for example `use std::fmt;`, write it inside of the brackets again.
 - So `show` need not check anything. Whoever has a `Percent` has a number from 0 to 100. **For sure.**
 
 Do you remember the kitchen with the door for deliveries? This is the lock on this door. The principle has a name: *"Parse, don't validate."* Do not check a value again and again. Turn it once into a type that has passed the check.
@@ -629,7 +631,7 @@ Hopper { beans: "Yirgacheffe", grams: 80, capacity: 1000 }
 2. You build the bonus card of the café, as described in `TASK.md`: a type `Card` with stamps. Every tenth coffee is free.
 3. First write the struct and empty methods with `todo!()`, so that `cargo check` is happy. Then fill in one after the other.
 4. Decide for each method: `self`, `&self` or `&mut self`? Write the reason in one word next to it.
-5. The number of stamps must never be above 10. Which method must take care of this? Try to break it from `main` with `card.stamps = 99;`. Then put the type into a `mod`, and try again.
+5. The number of stamps must never reach 10. Which method must take care of this? Try to break it from `main` with `ada.stamps = 99;`, and read the message. Then put `pub` before the field and try again. What have you lost?
 6. `cargo run -q | diff - expected.txt && echo "Same!"`
 7. `./11-structs/teardown.sh`
 

@@ -45,6 +45,8 @@ Err(ParseIntError { kind: InvalidDigit })
 Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })
 ```
 
+(`Os` means that the error comes from the operating system. `code: 2` is its number there, "no such file", the same in every Linux program. `kind` is Rust's own name for it, good for comparing.)
+
 A text need not be a number. A file need not exist. So `parse` and `read_to_string` do not simply give a number or a text, but a **`Result`**: an envelope with two forms.
 
 - `Ok(42)`: it worked, and here is the value.
@@ -105,7 +107,7 @@ Cargo.toml: invalid digit found in string
 
 - `?` behind a `Result` means: **`Ok`? Unpack and go on. `Err`? Leave the function at once with this error.**
 - `Ok(price * cups)` at the end packs the good result into its envelope.
-- `Box<dyn Error>` is the type for "any error at all". You will understand its parts in two pages. Until then, read it as one word. You need it here, because a file error and a number error are different types.
+- `Box<dyn Error>` is the type for "any error at all". You will understand its parts on the page about [trait objects](/programming/rust/18-trait-objects/). Until then, read it as one word. You need it here, because a file error and a number error are different types.
 
 ```scene
 title The way of an error upwards
@@ -392,7 +394,22 @@ And look at `main`: it can now **decide**. A missing file is not a drama here, i
 
 ### The chain of causes
 
-Errors have layers, like an onion: "cannot start" because of "cannot read the price list" because of "permission denied". With `source()`, you can print all layers:
+Errors have layers, like an onion: "cannot start" because of "cannot read the price list" because of "permission denied".
+
+```boxes
+title An error with three layers
+row main sees
+seg cannot open the cash desk | the outermost layer, Display prints this one | blue | 5
+row source() goes one step inwards
+seg cannot open the cash desk | | gray | 1
+seg cannot read the price list prices.txt | because of this | orange | 4
+row source() once more
+seg . | | gray | 1
+seg . | | gray | 1
+seg No such file or directory | the core | red | 3
+```
+
+With `source()`, you can print all layers. (The type in the line with `fn source` is the longest up to now. Copy it as it is. In words: "perhaps a reference to an error of any kind, which contains nothing borrowed". `self.source.as_ref()` gives a reference to the content of the `Box`.)
 
 ```rust
 use std::error::Error;
@@ -878,13 +895,13 @@ cargo remove thiserror -q
 
 Time limit: 20 minutes. `./15-errors/break.sh`, then `~/rust-labs/15-errors-broken`.
 
-**The message:** "The nightly export says 'export finished' every night, exit code 0. But the file on the target is empty since Tuesday. There is nothing in the log."
+**The message:** "The nightly export says 'export finished' every night, exit code 0. But since Tuesday, the file always says `0 sales, 0 cents`. There is nothing in the log."
 
 <details>
 <summary>Solution</summary>
 
 1. The program is silent about three errors. Search for the places where a `Result` disappears: `let _ =`, `.ok()`, `unwrap_or_default()`.
-2. `read_to_string(path).unwrap_or_default()`: if the file is missing, it goes on with an empty text. That is where the empty export comes from. Replace it by `with_context(...)?`, or `map_err(...)?`.
+2. `read_to_string(path).unwrap_or_default()`: if the file is missing, it goes on with an empty text. That is where the zeros in the export come from. They look like a very quiet day. Replace it by `with_context(...)?`, or `map_err(...)?`.
 3. `line.parse().ok()` with `continue` skips broken lines silently. Count them, name them, and decide with the owner of the data whether that is allowed. Here, it is an error.
 4. `let _ = std::fs::write(...)`: a full disk would never be noticed. Use `?`.
 5. `main` prints "finished" in any case. Let it give back a `Result`, so that the exit code is right. A scheduler such as cron looks **only** at the exit code.

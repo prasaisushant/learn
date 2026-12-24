@@ -493,7 +493,7 @@ fn main() {
 
 `type Value;` says: "each sensor decides **once** what kind of value it gives". You read `S::Value` as "the value type of S". The best-known example is `Iterator` with its `type Item`.
 
-**Associated type or generic parameter?** One question decides: can a type implement the trait **several times**? A `String` can be added to many things, so it is `Extend<char>`, `Extend<&str>`, and so on: a parameter. An iterator over a list gives **one** kind of element: an associated type.
+**Associated type or generic parameter?** One question decides: can a type implement the trait **several times**? A `String` can be extended by single letters and by pieces of text (`text.extend(['a', 'b'])`, `text.extend(["ab", "cd"])`). So it has `Extend<char>` **and** `Extend<&str>`: a parameter. An iterator over a list gives **one** kind of element: an associated type.
 
 ### Traits that build upon each other
 
@@ -650,6 +650,25 @@ Ok(Time { hour: 9, minute: 30 })
 Err("\"25:00\" is not a time such as 09:30")
 ```
 
+(`problem` is a closure in a variable. It only looks at `text`, so it is `Copy`, like every `&`. That's why it can be given to `ok_or_else` and still be called afterwards.)
+
+The trait `Into` is useful as a condition. `T: Into<f64>` means "everything that can be turned into an `f64` without a loss", and `into()` does it:
+
+```rust
+fn half<T: Into<f64>>(number: T) -> f64 {
+    let number: f64 = number.into();
+    number / 2.0
+}
+
+fn main() {
+    println!("{} {} {}", half(7_u32), half(7_u8), half(1.5_f32));
+}
+```
+
+```text
+3.5 3.5 0.75
+```
+
 ### A trait as a gap for tests
 
 This is what traits are used for most often in real programs: put a wall between your logic and the outside world.
@@ -804,6 +823,8 @@ fn main() {
 07:59 is out of 08:00 to 20:00, 1 times in a row
 ```
 
+In `check` stands `(condition).then(|| ...)`. This `then` belongs to `bool`: if the condition is true, it calls the closure and gives `Some(result)`, otherwise `None`. (It is not the `then` of sorting.)
+
 **3. `values: impl IntoIterator<Item = T>`** takes everything over which a `for` can walk: an array, a `Vec`, a range, a file. Such a parameter costs nothing and makes the function friendly.
 
 **What you should remember:** write the function first for one concrete type. When it works, ask: what do I really need from this type? These are the bounds.
@@ -952,7 +973,7 @@ Time limit: 20 minutes. `./17-traits/break.sh`, then `~/rust-labs/17-traits-brok
 1. Take the messages one after another, always the first one. It is `Display for Vec<T>`: the orphan rule. The solution is a newtype, `struct Row<T>(Vec<T>);`, with `impl<T: Display> Display for Row<T>`.
 2. Only then do the next messages appear. `binary operation > cannot be applied to type T`: the bound `PartialOrd` is missing.
 3. `cannot move out of *item`: it was a copy before, because `f64` is `Copy`. Either demand `Copy`, or work with references. For a statistic with numbers, `Copy` is right.
-4. `mean` needs a sum and a division. For it, `T: Into<f64>` is the simplest condition: whatever can be turned into an `f64` can have a mean value.
+4. `mean` needs a sum and a division. For it, `T: Into<f64>` is the simplest condition: whatever can be turned into an `f64` can have a mean value. The line then is: `let sum: f64 = items.iter().map(|item| (*item).into()).sum();`
 5. Do it one function at a time, and run `cargo check` in between. "Everything generic at once" is the real mistake in this scenario.
 
 </details>

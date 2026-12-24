@@ -484,6 +484,8 @@ fn line_total(cups: u32, cents: u32) -> u32 {
 }
 ```
 
+(The text is written in Markdown, as in many notes and wikis: `#` makes a heading. `Panics` is the usual heading for "when does this function stop the program?")
+
 Your editor shows this text when the mouse is over a call. `cargo doc --open` makes web pages out of it. Write what somebody must know who **uses** the function without reading it: units, limits, when it fails.
 
 ### const fn

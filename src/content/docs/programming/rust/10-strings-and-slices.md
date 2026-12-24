@@ -47,7 +47,7 @@ fn main() {
 fn total(days: &[i32]) -> i32 {
     let mut sum = 0;
     for cups in days {
-        sum += cups;
+        sum += cups; // without *: a borrowed number can be added, too
     }
     sum
 }
@@ -411,6 +411,10 @@ fn main() {
 18 bytes, 5 chars, 1 as seen
 ```
 
+- In `use`, the minus in the name of a crate becomes `_`: `unicode_segmentation`.
+- The `use` line switches on the additional method `graphemes` for texts.
+- `true` stands for the extended rules of Unicode. They are the ones you nearly always want.
+
 ```bash
 cargo remove unicode-segmentation -q
 ```
@@ -496,6 +500,11 @@ Blue Cup
 ZOË: 2 CUPS
 ```
 
+- `push` appends one character, `push_str` or `+=` a text.
+- `insert(0, '#')` puts a character in between. The number is a position in **bytes**.
+- `pop` takes the last character away and gives it to you. If the text is empty, you get `None`.
+- `to_uppercase()` and `to_lowercase()` make a new text. For a single `char`, they give **several** characters, because `ß` becomes `SS`. So there you go through them: `for small in c.to_lowercase() { text.push(small); }`.
+
 `first + "Cup"` **uses up** `first`: its place in the heap is extended and belongs to `both` afterwards. For more than two parts, `format!` is easier to read. In a loop with many parts, create one `String` and use `push_str`. To write formatted text into an existing `String` without a detour, use `write!`:
 
 ```rust
@@ -568,7 +577,8 @@ Zo�
 [114, 97, 119, 32, 98, 121, 116, 101, 115]
 ```
 
-- `from_utf8` checks, and gives `Ok` or `Err`. `0xeb` is `ë` in the old table Latin-1, but not valid in UTF-8.
+- `from_utf8` checks, and gives `Ok` or `Err`. The error tells you more: `bytes` are the bytes, you get them back. `valid_up_to: 2` means that the first two are good text. `error_len: None` means that the text ended in the middle of a character. (With a number, so many bytes are wrong.)
+- `0xeb` is `ë` in the old table Latin-1, but not valid in UTF-8.
 - `from_utf8_lossy` replaces what is invalid with `�`. Good for logs, bad for data.
 - `b"..."` is a row of bytes, a `&[u8; 9]` here.
 

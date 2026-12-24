@@ -140,6 +140,19 @@ Programs that look like this have practically no borrow errors. Programs in whic
 
 ## In depth: the ten most common errors
 
+```boxes
+title Error 1 and error 3 as a picture
+row a method with &mut self borrows
+seg the whole chest | all drawers are locked for the others | red | 4
+row self.orders borrows
+seg orders | locked | red | 1
+seg prices | free | green | 1
+seg guests | free | green | 2
+row take() leaves
+seg the letter | is yours now | green | 2
+seg an empty envelope | None, stays in its place | gray | 2
+```
+
 ### 1. A method borrows everything
 
 You want to change one field and read another. The compiler says no, though they are different fields:
@@ -286,7 +299,7 @@ fn main() {
 [2, 20]
 ```
 
-If new work appears during the work (a crawler finds new links), take a queue: `while let Some(item) = queue.pop() { ... queue.push(new) ... }`. In each round, `item` belongs to you, and the list is free.
+If new work appears during the work (a crawler finds new links), take a queue: `while let Some(item) = queue.pop() { ... queue.push(new) ... }`. (`while let` is `if let` as a loop: as long as `pop` gives a `Some`, the block runs. With `None`, it ends.) In each round, `item` belongs to you, and the list is free.
 
 ### 3. Taking a field out of a borrowed struct
 
@@ -672,7 +685,7 @@ And one more advantage: in the old design, both lists could contradict each othe
 ## Demo lab
 
 1. `./13-borrow-checker/setup.sh`, then `cd ~/rust-labs/13-borrow-checker`.
-2. In `src/` lie ten small files, `patient01.rs` to `patient10.rs`. Each has exactly one borrow error. `src/main.rs` calls all of them. At the beginning, nine are switched off with `//`.
+2. In `src/` lie ten small files, `patient01.rs` to `patient10.rs`. Each has exactly one borrow error. `src/main.rs` calls all of them. At the beginning, nine are switched off with `//`. (`mod patient01;` with a semicolon means: the content of this module is in the file `patient01.rs`.)
 3. For each patient, write three lines into the file before you change something:
 
    ```rust norun

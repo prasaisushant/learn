@@ -290,6 +290,8 @@ name  on the stack: 0x7fffb90ce550
 Ada   on the heap:  0x5559508bfd60
 ```
 
+`&name` is the address of the **note** with pointer, length and capacity. `name.as_ptr()` reads the address that is written **on** this note, so the place of the letters.
+
 Addresses are written in hexadecimal form. Yours are different, and they change at each start, on purpose, because then an attacker cannot know them in advance (*ASLR*).
 
 Look at the beginning of the numbers: the first three are neighbours (`0x7ff...`, the stack, near the upper end of the street). The text itself is in a completely different area. This is the heap.
@@ -300,6 +302,7 @@ Look at the beginning of the numbers: the first three are neighbours (`0x7ff...`
 | --- | --- | --- |
 | `26_u32`, `3.5`, `true`, `'x'` | All of it | Nothing |
 | `(1, 2)`, `[0; 100]` | All of it, however large | Nothing |
+| `T` in the next lines | stands for **any type** | `Vec<T>` can be a `Vec<u32>`, a `Vec<String>` and so on |
 | `String`, `Vec<T>` | 24 bytes: pointer, length, capacity | The content |
 | `"Espresso"`, type `&str` | 16 bytes: pointer, length | Nothing. The letters are in the program file itself |
 | `Vec<String>` | 24 bytes | A row of 24-byte notes, and for each a further place with letters |
@@ -384,7 +387,7 @@ void make_label(void) {
 }
 ```
 
-Do you see it? If the guest types no name, the function returns **before** `free`. 24 bytes are lost, each time. Bruna has 8 kilobytes for the heap. How many empty names can there be until nothing is left? 8192 / 24 = 341. The children press "with a name" and then nothing, because it is funny. After two or three school classes, on a Tuesday, the hall is full. **There is Bruna's third fault.**
+Do you see it? If the guest types no name, the function returns **before** `free`. 24 bytes are lost, each time. Bruna has 8 kilobytes for the heap. How many empty names can there be until nothing is left? 8192 / 24 = 341. The children press "with a name" and then nothing, five or six times each, because it is funny. Thirty children, that makes about 180 empty names per class. After the first class, the hall is half full. In the middle of the second one, a week later, it is full. That's why she stops **every second Tuesday**, and not each one: after the restart, everything begins again. **There is Bruna's third fault.**
 
 Look again how small it is. It is not a stupid mistake. The function has one more exit than its author had in mind. And no test finds it, because a single run works perfectly.
 
@@ -423,6 +426,7 @@ with 50 MB   VmRSS:	   50980 kB
 after drop   VmRSS:	    2148 kB
 ```
 
+- `fs::read_to_string` reads a whole file into a `String`. `status.lines()` goes through its lines, and `starts_with` looks at the beginning of a text.
 - `/proc/self/status` is a file in which the kernel describes the running program. `VmRSS` is the part of the memory that is really in the RAM at the moment.
 - `drop(big)` gives the value back by hand, before the end of the function. You rarely need it.
 
@@ -551,7 +555,7 @@ Time limit: 15 minutes. `./07-stack-and-heap/break.sh`, then `~/rust-labs/07-sta
 <summary>Solution</summary>
 
 1. `has overflowed its stack`. In `main` stands `let buffer = [0_u8; 16 * 1024 * 1024];`. 16 MB do not fit on the stack. Repair: `vec![0_u8; 16 * 1024 * 1024]`, now it is in the heap.
-2. The `history` list grows without a limit. This is no leak in the strict sense: the program still has the note. But for the operating system, it looks the same. After the `push`: if there are more than 5, `history.remove(0)` removes the oldest. (For large lists, this is slow, because all others move forward. The page about collections has something better, `VecDeque`.)
+2. The `history` list grows without a limit. (`history.remove(0)`, which you need here, takes out the element at the front.) This is no leak in the strict sense: the program still has the note. But for the operating system, it looks the same. After the `push`: if there are more than 5, `history.remove(0)` removes the oldest. (For large lists, this is slow, because all others move forward. The page about collections has something better, `VecDeque`.)
 3. In real services, this is by far the most frequent "leak" in languages with safe memory: a list, a map or a cache without an upper limit.
 
 </details>

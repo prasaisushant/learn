@@ -154,7 +154,7 @@ How many cups?
 (`printf` types three lines here: nonsense, an empty line, and 2.) `parse()` needs no type this time: the function gives back a `u32`, so the compiler knows what is wanted.
 
 :::tip[First visit?]
-Do the [lab](#demo-lab) now. With this page, you can already write useful small programs. Arguments and exit codes are important as soon as you write tools for the shell. Come back for them.
+Read on up to [Cut a line into parts](#cut-a-line-into-parts), then [Errors belong to the other exit](#errors-belong-to-the-other-exit), and do the [lab](#demo-lab). With this, you can already write useful small programs. Arguments, exit codes and libraries are important as soon as you write tools for the shell. Come back for them.
 :::
 
 ## Why this matters
@@ -442,7 +442,13 @@ fn main() {
 Lucky number of the hour: 5
 ```
 
-`"0.10"` does not mean "exactly this version". It means "0.10 or newer, as long as it is compatible". `Cargo.lock` notes what was really taken.
+Three names in this program are new:
+
+- **`rand::rng()`** gives you a *generator*, a machine that makes one random number after the other. It changes with each number, so it must be `mut`.
+- **`random_range(1..=6)`** takes the next number, somewhere in this range.
+- **`use rand::RngExt;`** switches on this ability for the generator. Without the line, the compiler says that it doesn't know `random_range`, and proposes exactly this `use`. Why abilities have to be switched on: [Traits](/programming/rust/17-traits/).
+
+`"0.10.5"` does not mean "exactly this version". It means "0.10.5 or newer, as long as it is compatible", so everything below 0.11. `Cargo.lock` notes what was really taken.
 
 If a library is in `Cargo.toml` but no longer used, new versions of Cargo warn you: ``unused dependency `rand` ``. The till does not need it, so take it out again:
 
@@ -757,7 +763,7 @@ Time limit: 15 minutes. `./06-input-and-programs/break.sh`, then `~/rust-labs/06
 1. `cat input.txt` first. Between the numbers, there are lines such as `ERR` and an empty line.
 2. In the code stands `line.trim().parse().unwrap_or(0)`. `unwrap_or(0)` means "if it fails, take 0". So each fault of the cable counts as 0 degrees, and the average falls. This is the practical default value of the story with the deleted data. Repair: `match`, and count only the good ones.
 3. The number of values is counted for **every** line. It must be counted only for good ones.
-4. The crash: if there is not a single good line, `sum / count` divides by zero. Test it: `echo ERR | cargo run -q`. Ask first: `if count == 0`, then print `no data`.
+4. The crash: if there is not a single line, `sum / count` divides by zero. Test it with an empty input: `cargo run -q < /dev/null`. And after repair 3, it also happens if all lines are bad: `echo ERR | cargo run -q`. Ask first: `if count == 0`, then print `no data`.
 
 </details>
 
@@ -882,6 +888,6 @@ The large difference: in Python, you do not see from `int(text)` that it can fai
 
 ```next
 You can write a complete tool: it reads, checks, calculates, reports, and it does not fall over when a person types like a person. Stage 1 is finished.
-Three times, you met a strange little sign and had to believe us: `&line`, `&mut line`, `for order in &orders`. It is the door to the idea that makes Rust different from every other language, and to Bruna's third fault, the Tuesday on which she simply stops.
+Three times, you met a strange little sign and had to believe us: `.contains(&6)`, `&mut line`, `for order in &orders`. It is the door to the idea that makes Rust different from every other language, and to Bruna's third fault, the Tuesday on which she simply stops.
 /programming/rust/07-stack-and-heap/ | Stack and heap
 ```

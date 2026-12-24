@@ -120,6 +120,8 @@ attempt to add with overflow
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 ```
 
+In the first line, `main` is the name of the *thread*, the line of work that runs your program, and the number behind it is its number in Linux. The most important part is the place, line 4, and the sentence below it. You may skip the last line about `RUST_BACKTRACE` for now, it's for large programs.
+
 (`mut` allows us to change the value, and `cups += 1` means "make it one larger". Both are on the next page.)
 
 The program **stops**. In Rust, this is called a **panic**: "Something happened that must never happen. I would rather stop than go on with nonsense." The message gives the place (`src/main.rs:4:5`) and the reason: *attempt to add with overflow*. **Overflow** means that the result does not fit into the box.
@@ -259,6 +261,8 @@ For more information about this error, try `rustc --explain E0277`.
 error: could not compile `values` (bin "values") due to 1 previous error
 ```
 
+Such a message looks worse than it is. Read the first line and the place with the `^`, and skip the rest. (The long list says what **can** be multiplied. A *trait* is an ability of a type, and gets its own page in stage 3.)
+
 "Cannot multiply an integer by a float." Other languages would convert here without a word. Rust wants to hear from you what you mean. How you say it comes [below](#from-one-type-to-another).
 
 ### Writing numbers
@@ -273,17 +277,19 @@ fn main() {
     let small = 26u8;
     let speed = 3e8;
     println!("{distance} {mask} {rights} {flags} {letter} {small} {speed}");
+    println!("{} {}", u8::MAX, i32::MIN); // the largest and the smallest value of a type
 }
 ```
 
 ```text
 384400000 255 493 161 65 26 300000000
+255 -2147483648
 ```
 
 | Form | Meaning |
 | --- | --- |
 | `384_400_000` | The `_` is only for your eyes. The compiler ignores it |
-| `0xff` | Hexadecimal, base 16 |
+| `0xff` | Hexadecimal, base 16. The digits are 0 to 9, then a to f for 10 to 15. `ff` = 15 × 16 + 15 = 255 |
 | `0o755` | Octal, base 8, as in file permissions |
 | `0b1010_0001` | Binary, base 2 |
 | `b'A'` | The number of this letter as a `u8`. A has 65 |
@@ -315,6 +321,19 @@ Some(255)
 
 (`{:?}` prints a value in the form for programmers. Some values, such as `None` and `Some(255)`, have only this form.)
 
+The form with the dot is new, and from now on you'll see it everywhere:
+
+```boxes
+title A method: something that a value can do
+row read it from left to right
+seg cups | the value | blue | 2
+seg . | "do this:" | gray | 1
+seg checked_add | the name of the ability | green | 4
+seg (10) | what else it needs | orange | 2
+```
+
+A **method** is a function that belongs to a type. `cups.checked_add(10)` says: "cups, add 10, but carefully."
+
 | Method | On overflow | Use it for |
 | --- | --- | --- |
 | `checked_add` | Gives `None`, "nothing". Otherwise `Some(result)` | Money, sizes, everything from outside. You must look at the answer |
@@ -334,7 +353,7 @@ overflow-checks = true
 ```
 
 :::note[Minus with unsigned numbers]
-The most frequent overflow in real programs is not at the top but at the bottom: `let left: usize = 3 - 5;`. There is no negative `usize`. So before a subtraction, ask yourself which number can be larger, or take `saturating_sub` or `checked_sub`.
+The most frequent overflow in real programs is not at the top but at the bottom: `let left: usize = stock - sold;`, and one day, `sold` is larger. (With two fixed numbers, such as `3 - 5`, the compiler notices already while building.) There is no negative `usize`. So before a subtraction, ask yourself which number can be larger, or take `saturating_sub` or `checked_sub`.
 :::
 
 ### Numbers with a decimal point
@@ -399,7 +418,7 @@ There are three ways, from safe to dangerous:
 fn main() {
     let cups: u8 = 26;
 
-    // 1. from / into: always possible, nothing can be lost
+    // 1. from: always possible, nothing can be lost
     let a = i64::from(cups);
     let b = f64::from(cups);
 
@@ -429,7 +448,18 @@ Ok(200) Err(TryFromIntError(PosOverflow))
 - `u8::try_from(...)` looks first: `Ok(200)`, or an `Err` with the reason. The page about errors shows how to go on with it.
 - `as` never complains. 300 becomes 44 (300 − 256). -1 becomes the largest `u32`. 3.99 loses its decimals. A float that is too large becomes the largest value of the target type.
 
-`as` is the box cutter of Rust: useful, and people have cut themselves. The Ariane rocket was an `as`. **Use `from` if it is possible, `try_from` if the value comes from outside, and `as` only if you know the range,** or when you want the cutting.
+```boxes
+title 300 goes into a u8, which holds 0 to 255
+row u8::try_from(300)
+seg 300 | does not fit: you get an Err, and decide | orange | 3
+row 300 as u8
+seg 256 | cut off, without a word | red | 2
+seg 44 | arrives | blue | 1
+row i64::from(26_u8)
+seg 26 | always fits | green | 3
+```
+
+`as` is the box cutter of Rust: useful, and people have cut themselves. And the Ariane rocket? Its program did notice that the number was too large. But nobody had written what should happen then, so the computer stopped. That is the second half of the lesson: `try_from` tells you, and **you** must have a plan for the answer. **Use `from` if it is possible, `try_from` if the value comes from outside, and `as` only if you know the range,** or when you want the cutting.
 
 Now the price of three cups works: `f64::from(cups) * price`.
 
@@ -806,7 +836,7 @@ Time limit: 15 minutes. Run `./02-values-and-types/break.sh` and go to `~/rust-l
 <summary>Solution</summary>
 
 1. `cargo run -q`: a panic, *attempt to multiply with overflow*, in the line that calculates the sales of the station. In January, there were few guests, and the number was small enough.
-2. The cups are stored as `u16`, and so the product is a `u16`, too. 7,400 × 350 = 2,590,000 does not fit into 65,535. Change the type of the arrays to `u64`.
+2. The cups are stored as `u16`, and so the product is a `u16`, too. 7,400 × 350 = 2,590,000 does not fit into 65,535. Change the type of `cups` **and** of `cents` to `u64`. (Both, because Rust multiplies only equal types.)
 3. The next difference: the average is `6525` and not `6525.25`. An integer was divided by an integer. `total` is the sum of the cups, a `u64`, and there is no `f64::from` for it, because an `f64` has only 53 bits for exact digits. The solution without `as`: calculate in hundredths and print them like cents: `let hundredths = total * 100 / 4;`, then `{}.{:02}`.
 4. `cargo run -q | diff - expected.txt` is silent.
 

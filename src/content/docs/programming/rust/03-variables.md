@@ -158,7 +158,7 @@ After this page you can:
 - choose between `let`, `const` and `static`
 - say where a variable begins to exist and where it ends
 - write a type where the compiler cannot find it
-- read the errors `E0384`, `E0381` and `E0282`
+- read the errors `E0384`, `E0381` and `E0284`
 
 ## Prerequisites
 
@@ -392,7 +392,7 @@ For more information about this error, try `rustc --explain E0284`.
 error: could not compile `variables` (bin "variables") due to 1 previous error
 ```
 
-"I should make something out of this text. But what?" There are two ways to answer:
+"I should make something out of this text. But what?" (Its sister `E0282` begins with the same words, for example for `let list = Vec::new();`, if nothing ever says what goes into the list. The repair is the same.) There are two ways to answer:
 
 ```rust
 fn main() {
@@ -548,7 +548,7 @@ For more information about an error, try `rustc --explain E0277`.
 error: could not compile `variables` (bin "variables") due to 2 previous errors
 ```
 
-**2. Read it.** Two complaints, one reason: `t` is a text and must remain one. (`trim` cuts off spaces at both ends.)
+**2. Read it.** It's long, but the first line is enough. In plain words: "`FromStr` is the ability to be made out of a text. `&str` does not have it." Why `&str`? Because `t` began as a text, and its type never changes. So `parse` is asked to make a text out of a text. And in the next line, a text cannot be divided by 10. Two complaints, one reason: `t` is a text and must remain one. (`trim` cuts off spaces at both ends.)
 
 **3. Say what each step gives.** Each step gets a `let`:
 

@@ -9,8 +9,8 @@ sidebar:
 *Tested with Rust 1.100.1 (edition 2024). Time: about 75 minutes with the lab.*
 
 ```story
-"Which drink did we sell most often this month?" asks Mira. Lena has all 40,000 orders in a `Vec`. For each order, her program walks through the whole list of drinks to find the right counter. It works. Lena starts it, gets herself a coffee, drinks it, and comes back. It is still running.
-Zoë looks over her shoulder. "You have a cloakroom without numbers", she says. "For each guest, you search through all coats."
+"Which drink did we sell most often this month?" asks Mira. Lena has all 40,000 orders in a `Vec`. For each order, her program walks through all 40,000 orders and counts how often this drink occurs. It works. Lena starts it, gets herself a coffee, drinks it, and comes back. It is still running.
+Zoë looks over her shoulder. "You have a cloakroom without numbers", she says. "For each coat, you walk past all the others."
 Two lines later, the answer is there before Lena has lifted her finger from the key.
 ```
 
@@ -213,7 +213,7 @@ Programmers describe the cost of an action by how it **grows** with the number o
 | Look for a value or key | **O(n)** | O(n) | O(1) | O(log n) |
 | All in sorted order | sort first, O(n log n) | same | sort first | **O(n)** |
 
-Lena's program searched the list for **each** order: O(n) for each of n. That is the quadratic row, and it is where most slow programs come from.
+Lena's program walked through all orders for **each** order: O(n) for each of n. 40,000 × 40,000 makes 1.6 billion comparisons of texts. That is the quadratic row, and it is where most slow programs come from.
 
 Let us measure it. 100,000 numbers, and for 20,000 of them we ask: "is it there?"
 
@@ -251,6 +251,8 @@ HashSet   2858 in 902.979µs
 ```
 
 The list needs about 500 times as long. The tree and the hash set are close together here, because we ask for the numbers in order, and the tree likes that. With random questions and more elements, the hash set wins.
+
+The chains of dots are read from left to right: `(0..100_000).map(|n| n * 7)` makes the numbers 0, 7, 14 and so on. `copied()` makes plain numbers out of references. `collect()` puts everything into the collection whose type stands on the left. `filter` lets through only those for which the answer is yes, and `count()` counts them. They get their own page: [Iterators](/programming/rust/20-iterators/).
 
 `Instant::now()` starts a stopwatch, and `elapsed()` reads it. Always measure with `--release`: the normal build is made for searching errors, not for speed.
 
@@ -391,7 +393,15 @@ Some(["Tea", "Cake"]) false
 
 - `or_default()` puts the start value of the type in: 0, an empty text, an empty list. The line with `push` is the pattern for **grouping**.
 - `for (key, value) in &map` walks through all. `for (key, value) in &mut map` lets you change the values.
-- `collect()` builds a map from pairs.
+- `collect()` builds a map from pairs, and `HashMap::from([...])` does it from a fixed list.
+
+| Method | Does |
+| --- | --- |
+| `keys()`, `values()` | Walk only through the keys, or only through the values. `sum()` adds them up |
+| `get(k)`, `get_mut(k)` | Perhaps the value, for looking or for changing |
+| `contains_key(k)` | Is it there? |
+| `remove(k)` | Takes the entry out, and gives you the value as `Some` |
+| `retain(\|key, value\| ...)` | Keeps only the entries for which the answer is yes. `_` stands for "I don't need the key" |
 
 **A `HashMap` has no order.** And not only that: it is a **different** one at each start of the program:
 
@@ -615,6 +625,8 @@ fn main() {
 Some((930, "Bruna on"))
 Some((1040, "milk is empty"))
 ```
+
+(`next_back()` takes the last one of the range instead of the first.)
 
 It is always sorted by the key, and it can answer **questions about ranges**: "everything between ten and one", "the last entry before noon". A `HashMap` cannot do that.
 

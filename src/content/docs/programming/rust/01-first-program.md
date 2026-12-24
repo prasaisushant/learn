@@ -35,7 +35,7 @@ person | An interpreter | Like a person who translates a speech **while** you ar
 book | A compiler | Like a translator who translates a **whole book before** it is sold. Rust, C and Go work this way. The reader needs only the finished book.
 ```
 
-The Rust compiler is called `rustc`. From your text, it makes one finished file, the **binary**. This file runs without Rust. You can copy it to a computer that has never heard of Rust, such as Bruna's.
+The Rust compiler is called `rustc`. From your text, it makes one finished file, the **binary**. This file runs without Rust. You can copy it to another computer of the same kind that has never heard of Rust. (For a different kind of chip, such as Bruna's, the compiler makes a different file. That is one more option, and comes much later.)
 
 There is a second difference, and it is the reason why Rust exists. A person who translates while you speak notices a nonsense sentence only when you arrive at it. The book translator reads everything first and can call you: "On page 40, the dead uncle opens the door. Is this right?"
 
@@ -298,9 +298,25 @@ help: a macro with a similar name exists
 error: could not compile `bruna` (bin "bruna") due to 1 previous error
 ```
 
-It has looked for similar names and proposes `print!`. This command exists: it prints without starting a new line afterwards. But we wanted `println!`. So the help is a good **proposal**, not an order. You decide.
+It has looked for similar names and proposes `print!`. This command exists: it prints without starting a new line afterwards. But we wanted `println!`. So the help is a good **proposal**, not an order. You decide. (In the help, `-` stands before the line as it is, and `+` before the line as the compiler proposes it. In other messages, you will also see `~` or `+++` below a line: they mark what would be changed or added.)
 
 The long line with `note:` points into the library of Rust itself, where `print!` is written. You may skip such lines for now.
+
+So we write what we wanted, and all is well again:
+
+```rust
+fn main() {
+    println!("Good morning, I am Bruna.");
+    println!("Water: ok");
+    println!("Beans: ok");
+}
+```
+
+```text
+Good morning, I am Bruna.
+Water: ok
+Beans: ok
+```
 
 :::tip[First visit?]
 You can create a project, run it and read an error message. This is enough for today. Try the [lab](#demo-lab), then go to [Values and types](/programming/rust/02-values-and-types/). The rest of this page explains what happens behind the commands. Come back when you want to know.
@@ -405,25 +421,10 @@ cargo build --release
 
 ```text title="Example run"
    Compiling bruna v0.1.0 (/home/mira/rust/bruna)
-error: cannot find macro `printn` in this scope
-  --> src/main.rs:3:5
-   |
- 3 |     printn!("Water: ok");
-   |     ^^^^^^
-   |
-note: similarly named macro `print` defined here
-  --> /home/mira/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std/src/macros.rs:86:1
-   |
-86 | macro_rules! print {
-   | ^^^^^^^^^^^^^^^^^^
-help: a macro with a similar name exists
-   |
- 3 -     printn!("Water: ok");
- 3 +     print!("Water: ok");
-   |
-
-error: could not compile `bruna` (bin "bruna") due to 1 previous error
+    Finished `release` profile [optimized] target(s) in 0.72s
 ```
+
+`release` is the name of the kind of building, and `[optimized]` means: the compiler has taken more time to make the program fast. After a build without `--release`, `dev` and `[unoptimized + debuginfo]` stand in this line.
 
 | | `cargo build` | `cargo build --release` |
 | --- | --- | --- |
@@ -719,7 +720,7 @@ You need a machine with Rust. The labs of this course are in the repository of t
    ```
 
 3. Look at the project with `ls` and `cat Cargo.toml`. What is the name of the program?
-4. Read `TASK.md`. The program must show Bruna's menu exactly as in `expected.txt`.
+4. Read `TASK.md`. The program must show Bruna's menu exactly as in `expected.txt`. One hint: a backslash has a special meaning inside a text, as in `\"`. If you want to print the backslash itself, write two: `\\`.
 5. Edit `src/main.rs`. After each change: `cargo check`. Provoke at least three different errors on purpose and read them: a missing bracket, a missing quotation mark, a wrong name.
 6. Compare your output with the expected one:
 
@@ -764,7 +765,7 @@ All labs work this way: `setup.sh` prepares, `TASK.md` tells you the job, `break
 <summary>Solutions</summary>
 
 1. A compiler translates the whole program before it runs and leaves a finished file. An interpreter translates while the program runs, and is needed each time.
-2. Both check the complete code. `cargo check` does not make a program, so it is much faster.
+2. Both check your code. (A few rare checks happen only in a real build. You'll meet one on the next page.) `cargo check` does not make a program, so it is much faster.
 3. All except `target/`.
 4. For example:
 

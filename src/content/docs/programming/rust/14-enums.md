@@ -9,8 +9,9 @@ sidebar:
 *Tested with Rust 1.100.1 (edition 2024). Time: about 80 minutes with the lab.*
 
 ```story
-Lena has found a new fault in Bruna's old program. The display says: "Heating. Brewing. Ready. Error 4." All at the same time.
-In the old code there are four switches: `is_heating`, `is_brewing`, `is_ready`, `error_number`. Each of them can be on or off. "How many combinations are that?" asks Ada. Lena counts on her fingers and gives up. "And how many of them make sense?" "Four", says Lena. "Maybe five."
+Ada has been coming for a latte since the first page. Today, she puts down her cup and looks over Lena's shoulder. "I've been writing Rust for ten years", she says. "May I?" From now on, she has a chair of her own behind the counter.
+Lena has found a new fault, in the part of the old program that writes on the display. It says: "Heating. Brewing. Ready. Error 4." All at the same time.
+There are four switches: `is_heating`, `is_brewing`, `is_ready`, `is_broken`. Each of them can be on or off. "How many combinations are that?" asks Ada. Lena counts on her fingers and gives up. "And how many of them make sense?" "Four", says Lena. "Maybe five."
 All the others are lies that nobody has forbidden.
 ```
 
@@ -19,7 +20,7 @@ All the others are lies that nobody has forbidden.
 - 4
 - 8
 + 12
-! Four switches have 2 × 2 × 2 × 2 = 16 combinations. 16 minus 4 is 12. On this page, you build a type with exactly 4 possible values. Then the 12 lies cannot even be written down.
+! Four switches have 2 × 2 × 2 × 2 = 16 combinations. 16 minus 4 is 12. On this page, you build a type that knows only the states that make sense. Then the 12 lies cannot even be written down.
 ```
 
 ## The basics first
@@ -540,7 +541,8 @@ struct Machine {
     is_heating: bool,
     is_brewing: bool,
     is_ready: bool,
-    error_number: u8,     // only if there is an error. Or 0?
+    is_broken: bool,
+    error_number: u8,     // only if it is broken. Else 0?
     degrees: f64,         // only during heating?
     drink: String,        // only during brewing. Else empty? Or the old one?
 }
@@ -680,7 +682,9 @@ true info
 ```
 
 - Variants without luggage can have a number. `as u8` gives it. The way back, from a number to a variant, you must write yourself, because not every number is valid.
-- `PartialOrd` compares by the order in which the variants stand.
+- A constant can belong to a type, as `ALL` does here: `Self::ALL`.
+- `find` goes through the elements and gives the first one for which the closure says yes, as an `Option`. (`into_iter()` starts the walk. More in [Iterators](/programming/rust/20-iterators/).)
+- `PartialOrd` compares by the numbers of the variants. If you give no numbers, this is the order in which they stand.
 - `#[default]` marks the variant for `Default`.
 - `use Level::*;` lets you write `Error` instead of `Level::Error`. Do it only inside a small function.
 

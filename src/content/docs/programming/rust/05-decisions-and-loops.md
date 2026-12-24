@@ -188,7 +188,7 @@ clock | `loop` | For ever, or until something happens in the middle: a server, t
 ```
 
 :::tip[First visit?]
-Now read [match](#match-every-case-gets-an-answer), the most important part of this page, and do the lab. Labels, `let ... else` and patterns with `@` are for later.
+Now read [match](#match-every-case-gets-an-answer), the most important part of this page, then [Elements with their number](#elements-with-their-number) and [break and continue](#break-and-continue). Then do the lab. Labels, `let ... else` and patterns with `@` are for later.
 :::
 
 ## Why this matters
@@ -553,6 +553,18 @@ The pattern is always the same: **before** the loop, a variable with a start val
 (In stage 3, you will learn the short form with iterators: `week.iter().sum::<i32>()`.)
 
 ### break and continue
+
+```scene
+title A loop is a track
+in tool 0,1 "One round" "work on x"
+top clock 45,0 "Next round" "x = next one"
+out yes 100,1 "Behind the loop" "the program goes on"
+top -- in
+in -- out
+step Without anything special, each round goes to its end, and the next one begins. | in>top "end" blue; top>in "next x" blue | in
+step continue: "I'm finished with this x." The rest of the round is skipped, and the next one begins. | in>top "continue" orange; top>in "next x" blue | top
+step break: "I've seen enough." The whole loop ends, even if there were more. | in>out "break" red | out
+```
 
 ```rust
 fn main() {

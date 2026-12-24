@@ -173,7 +173,7 @@ You write only `From`. `into()` is the same way seen from the other side, and yo
 
 Every program that can be **extended** needs this: a monitoring tool with plugins, a web server with a chain of filters, a logger that writes to a file, a screen or a network, depending on the settings. Which one it is stands in a file that is read at the start. The compiler cannot know it.
 
-And conversions are the seams of a program. Most data errors happen there: a number that does not fit, a text that is cut off. On 4 June 1996, the first Ariane 5 rocket exploded 40 seconds after the start, because a 64-bit decimal number was turned into a 16-bit integer and did not fit. In this lesson, you see which conversions can fail, and how the type says so.
+And conversions are the seams of a program. Most data errors happen there: a number that does not fit, a text that is cut off. You remember the first Ariane 5 rocket from the page about [values and types](/programming/rust/02-values-and-types/): a 64-bit decimal number had to become a 16-bit integer, and did not fit. In this lesson, you see which conversions can fail, and how the type says so.
 
 ## Objectives
 
@@ -369,7 +369,7 @@ The table can only hold functions that look the same for all types. `-> Self` do
 - no generic parameters of their own, such as `fn f<T>(&self, x: T)`
 - at least one `self` in front
 
-Methods that do not fit can be left out of the table with `where Self: Sized`. Then the rest is usable as `dyn`:
+Methods that do not fit can be left out of the table with `where Self: Sized`. `Sized` is an ability that the compiler itself gives to every type whose size is known while building. A `u32` has it, `Bruna` has it. `dyn Shape` does not, because anything could be behind it. So the line says: "this method exists only for real types, not for `dyn`." Then the rest is usable as `dyn`:
 
 ```rust
 trait Shape {
@@ -505,6 +505,8 @@ Ok(Percent(12))
 7 Err(TryFromIntError(PosOverflow)) Ok(5)
 ```
 
+Whoever writes `TryFrom` gets `try_into()` for free, as `From` brings `into()`. The target comes from the type on the left.
+
 And the word `as`? It never fails, and that is exactly the danger:
 
 ```rust
@@ -525,7 +527,7 @@ fn main() {
 | `u8::try_from(x)?` | `Err` | If it can go wrong |
 | `x as u8` | Silently cuts off. Decimal numbers stop at the limit | Only if you want exactly this |
 
-The Ariane error would be an `Err` with `try_from`. With `as`, it would be a wrong number without a word.
+With `try_from`, the number that was too large for Ariane 5 is an `Err`, and the compiler asks what you want to do with it. This question was what was missing there. With `as`, it would be a wrong number without a word.
 
 ### AsRef: be friendly to your callers
 
@@ -680,6 +682,17 @@ Cents(1020)
 Cents(700)
 ```
 
+| You write | Trait and method | Here |
+| --- | --- | --- |
+| `a + b` | `Add`, `add` | `type Output` says which type comes out |
+| `a += b` | `AddAssign`, `add_assign` | changes `a`, gives nothing back |
+| `-a` | `Neg`, `neg` | |
+| `a * 2` | `Mul<i64>`, `mul` | the type in the brackets is the one on the **right** |
+| `menu["Tea"]` | `Index<&str>`, `index` | the method gives a reference, and Rust puts the `*` in front of it for you |
+| `.sum::<Cents>()` | `Sum`, `sum` | says how a whole row is added up |
+
+In `Sum`, `fold` begins with zero and adds one after the other. `Add::add` is the plus as a function. You could also write a loop.
+
 What is **missing** is the best part: `Cents * Cents` does not exist, and neither does `Cents + 5`. Both are nonsense, and both do not compile. An operator should do what everybody expects from it. `+` for "add a file to an archive" is funny only once.
 
 ### Back to the real type
@@ -714,6 +727,8 @@ fn main() {
 no file, that is fine
 something else: invalid digit found in string
 ```
+
+(In `work`, both arms of the `match` must give the same type. So `.map(|_| ())` replaces the good value, once a text and once a number, by "nothing". The `?` leaves the function if there is an error, and packs it into the `Box`.)
 
 `downcast_ref::<T>()` asks: "are you really a `T`?" and gives an `Option<&T>`. For all other types, the trait `std::any::Any` offers the same. Use it seldom. If you need it often, an enum would have been the better choice.
 
@@ -796,7 +811,7 @@ fn channel(line: &str) -> Result<Box<dyn Channel>, String> {
 
 fn main() -> Result<(), String> {
     let settings = "screen\nurgent memory sms 1";
-    let mut channels = settings.lines().map(channel).collect::<Result<Vec<_>, _>>()?;
+    let mut channels = settings.lines().map(|line| channel(line)).collect::<Result<Vec<_>, _>>()?;
 
     let messages = [
         Message { urgent: false, text: "milk is low" },
@@ -980,7 +995,7 @@ Time limit: 15 minutes. `./18-trait-objects/break.sh`, then `~/rust-labs/18-trai
 <details>
 <summary>Solution</summary>
 
-1. Search for `as` in the code: `grep -n " as " src/main.rs`. In `Cents::from_euros` stands `(euros * 100.0) as u16`, and in the total `sum as u16`. The largest `u16` is 65,535, so 655.35 euros.
+1. Search for `as` in the code: `grep -n " as " src/main.rs`. In `Cents::from_euros` stands `(euros * 100.0).round() as u32 as u16`, and in the total `sum as u16`. The largest `u16` is 65,535, so 655.35 euros.
 2. 70,000 cents `as u16`: 70,000 - 65,536 = 4,464. That is the 44.64. It is a silent cut.
 3. The type inside becomes `u64`. For the exchange format of the old cash desk, which really can only do 16 bits, write `u16::try_from(total)`, and hand the error on. Better no invoice than a wrong one.
 4. `from_euros(4.2)` works with a decimal number, which is only nearly 4.2. The solution takes euros and cents as two whole numbers, `Cents::new(4, 20)`.
