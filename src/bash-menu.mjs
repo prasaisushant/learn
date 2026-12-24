@@ -14,4 +14,17 @@ export const bashGroups = [
       '09-functions',
     ],
   },
+  {
+    label: 'Text, files and data',
+    pages: [
+      '10-text',
+      '11-files-and-wildcards',
+      '12-patterns',
+      '13-arrays',
+      '14-reading-data',
+      '15-text-tools',
+      '16-json-and-apis',
+      '17-project-sales-report',
+    ],
+  },
 ];

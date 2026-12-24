@@ -82,6 +82,15 @@ page /programming/bash/06-numbers/ | Numbers | Since when is eight too large?
 page /programming/bash/07-loops/ | Loops | How do you wait for something without waiting forever?
 page /programming/bash/08-streams/ | Streams and pipes | Where did the error message go?
 page /programming/bash/09-functions/ | Functions | How do you explain twenty steps with one word?
+stage file | Text, files and data | Cut, search, collect and convert
+page /programming/bash/10-text/ | Working with text | How do you cut a text without starting a program?
+page /programming/bash/11-files-and-wildcards/ | Files and wildcards | Which files does a star not see?
+page /programming/bash/12-patterns/ | Regular expressions | How do you describe a phone number to a machine?
+page /programming/bash/13-arrays/ | Arrays | How do you keep ten things under one name?
+page /programming/bash/14-reading-data/ | Reading data | What does a loop lose at the end of a file?
+page /programming/bash/15-text-tools/ | Text tools in scripts | When is one line of awk better than thirty of Bash?
+page /programming/bash/16-json-and-apis/ | JSON and web services | How do you talk to a server from a script?
+page /programming/bash/17-project-sales-report/ | Project: sales report | Four branches, one clean table. Can you build it alone?
 ```
 
 ## How to use these notes
@@ -105,19 +114,6 @@ Everything was run on Ubuntu 26.04 LTS with Bash 5.3. The outputs on the pages a
 Where an older Bash or another system behaves differently, the page says so.
 
 ## Further topics of this course
-
-### Text, files and data
-
-| Lesson | What you learn |
-| --- | --- |
-| Working with text | Parameter expansion: cut, replace, upper case, substrings |
-| Files and wildcards | Globs, extended patterns, hidden files, find, safe names |
-| Regular expressions | Regular expressions with =~, grep and sed |
-| Arrays | Lists and dictionaries in Bash |
-| Reading data | while read, mapfile, CSV, zero bytes |
-| Text tools in scripts | grep, sed, awk, sort and join inside scripts |
-| JSON and web services | jq, curl, tokens, pages, errors of HTTP |
-| Project: sales report | A complete tool with tests, from an empty file |
 
 ### Scripts that others can trust
 

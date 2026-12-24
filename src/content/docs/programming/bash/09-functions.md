@@ -812,5 +812,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You can read, decide, calculate, repeat, connect and name things. This is the whole core of the language. Everything from now on makes it sharper.
 Open `friday.sh` again. You understand the lines 1 to 12 and 22. But line 25 contains `${least#*$'\t'}`. It looks as if somebody fell onto the keyboard. It cuts a text at exactly one place, without starting a single program.
-/programming/bash/ | Back to the overview
+/programming/bash/10-text/ | Working with text
 ```
