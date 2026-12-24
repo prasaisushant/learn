@@ -999,7 +999,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** a list is similar, but may mix types. A cut `a[1:3]` **copies** the values there, while in Go it shares them. If you come from Python, this is the most important difference on this page. `b = a` gives two names for one list in both.
+- **[Python](/programming/python/06-lists-and-tuples/):** a list is similar, but may mix types. A cut `a[1:3]` **copies** the values there, while in Go it shares them. If you come from Python, this is the most important difference on this page. `b = a` gives two names for one list in both.
 - **Rust:** `Vec` is the shelf that grows, and `&[T]` a window on it. The compiler does not allow you to append while somebody looks through a window. So the trap of this page cannot be built.
 - **Java:** `ArrayList` grows in the same way. Its `subList` shares memory too, but throws an error if you change the length of the original.
 

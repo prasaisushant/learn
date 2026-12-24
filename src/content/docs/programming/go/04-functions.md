@@ -1057,7 +1057,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** a function can return several values too. But errors are exceptions: they jump out of the function by themselves, up to the next `except`. In Go, you see each possible error in the code.
+- **[Python](/programming/python/08-functions/):** a function can return several values too. But errors are exceptions: they jump out of the function by themselves, up to the next `except`. In Go, you see each possible error in the code.
 - **Rust:** a function returns a `Result`, which is **either** a value **or** an error. The sign `?` after a call means "if it is an error, return it". It is Go's `if err != nil { return err }` in one letter.
 - **`defer`:** Python uses `with open(...) as f:` for the same purpose. In Rust, a file closes itself when its variable ends.
 - **Closures** exist in all three, and also in JavaScript.

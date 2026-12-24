@@ -907,7 +907,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** the spaces at the left decide what belongs to the block. In Go, the curly brackets do, and `gofmt` sets the spaces. Python has `for` for things and `while` for conditions. In Go, both are `for`.
+- **[Python](/programming/python/05-decisions-and-loops/):** the spaces at the left decide what belongs to the block. In Go, the curly brackets do, and `gofmt` sets the spaces. Python has `for` for things and `while` for conditions. In Go, both are `for`.
 - **True or false:** in Python, `if count:` is allowed, and 0 counts as false. Go wants a real question.
 - **Rust:** `if` gives back a value, and `match` is a stricter `switch`: the compiler complains if you forget a case.
 - **C and Java:** a `switch` falls into the next case without `break`. Go turned this around, because it was a source of many mistakes.

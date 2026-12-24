@@ -859,7 +859,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** `len("Þórdís")` is 6, because a Python text consists of code points. Bytes are a separate type, `b"..."`, and you must convert with `encode` and `decode`.
+- **[Python](/programming/python/04-text/):** `len("Þórdís")` is 6, because a Python text consists of code points. Bytes are a separate type, `b"..."`, and you must convert with `encode` and `decode`.
 - **Rust:** a `String` is UTF-8 bytes as in Go, but always **valid**. `s[0]` does not even compile. You choose `s.chars()` or `s.bytes()`.
 - **Java and JavaScript:** they use UTF-16. `"😀".length` is 2 there.
 - The same word, three different lengths: this is why APIs should say what they count.

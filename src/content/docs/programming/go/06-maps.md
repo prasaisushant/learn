@@ -961,7 +961,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** a `dict` keeps the order in which you put things in. A missing key raises a `KeyError`, and `d.get(k, 0)` gives a default. So Python is loud where Go is silent.
+- **[Python](/programming/python/07-dictionaries-and-sets/):** a `dict` keeps the order in which you put things in. A missing key raises a `KeyError`, and `d.get(k, 0)` gives a default. So Python is loud where Go is silent.
 - **Rust:** `HashMap::get` returns `Some(value)` or `None`. You cannot forget the question whether it exists. The order is random too. For a sorted one, there is `BTreeMap`.
 - **Bash:** `declare -A m` makes one, with texts only.
 
