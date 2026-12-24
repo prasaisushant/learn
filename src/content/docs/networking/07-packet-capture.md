@@ -295,6 +295,8 @@ The same `seq` each time: it is the same packet, repeated every second. It **arr
 
 Wireshark is the program with windows. It runs on Windows, macOS and Linux, and understands more than 3000 protocols. The usual way: record on the server with `tcpdump -w`, copy the file to your laptop with `scp`, and open it there.
 
+**Look into a far server with your own Wireshark:** `ssh admin@server "sudo tcpdump -U -n -i eth0 -w - not port 22" | wireshark -k -i -`. On the server, tcpdump writes the packets to the output (`-w -`), each one at once (`-U`), without the SSH connection itself (`not port 22`). On your side, Wireshark reads them from there (`-i -`) and starts immediately (`-k`). `sudo` must not ask for a password for this.
+
 It has three parts:
 
 1. **The list of packets.** The colours help: black with red text is trouble (repeats, losses), light green is HTTP, light blue is DNS.
@@ -325,6 +327,8 @@ It has three parts:
 | `tcp.stream eq 3` | Only connection number 3 |
 | `frame.time_delta > 1` | Packets after a gap of more than a second |
 | `!(arp or dns)` | Everything except these |
+
+**Only one direction?** `ip.src == 10.7.2.2` shows what this address **sends**, and `ip.dst == 10.7.2.2` what is sent **to** it.
 
 **You do not know the name of a field?** Click the field in the middle window. The status bar at the bottom shows its name, for example `tcp.flags.reset`. A right click and "Apply as filter" writes the filter for you.
 
@@ -404,6 +408,10 @@ On a switch, each port gets only its own traffic. If you cannot capture on the c
 - **No damaged frames.** The switch throws away frames with a bad checksum before it copies.
 - **Not everything is original.** VLAN tags and control frames of the switches may be missing, and the times are not exact.
 
+**How do you see that copies are missing?** On the switch, `Total output drops` grows at the destination port. In Wireshark stands `ACKed unseen segment`: somebody confirms a packet that was never recorded. The connection is healthy. Only your recording has holes.
+
+**Everything appears twice?** If you copy a whole VLAN, or many ports in both directions, each packet is copied when it enters **and** when it leaves. Wireshark then shows false `Retransmission`. The sign: the same IP ID, only microseconds apart. Copy only one direction (`rx`), or clean the file with `editcap -d in.pcap out.pcap` (`-d` = remove duplicates).
+
 On a Cisco switch, this copies port 1 to port 24 (in both directions):
 
 ```text
@@ -427,6 +435,8 @@ monitor capture CAP export flash:cap.pcap
 
 `CAP` is a name that you choose, `both` means both directions, `match` is the filter. `flash:` is the storage inside the device. Then copy the file with SCP (copying files over SSH) and open it in Wireshark.
 
+**Only one computer, and look at once:** `monitor capture CAP match ipv4 host 10.1.1.9 any` records only this address. `show monitor capture CAP buffer brief` shows one line per packet on the device itself.
+
 A card normally takes only frames for its own MAC address. For listening, it is switched to **promiscuous mode**: take everything. tcpdump does this itself.
 
 **And Wi-Fi?** Promiscuous mode is not enough there. In normal mode (**managed**), the card gives you only your own traffic, already dressed up as Ethernet. To see what is really in the air (repeats, signal strength, frames of others, and beacons, the regular "here I am" of each access point), the card must go into **monitor mode**: it belongs to no network and only listens, on **one** channel (one part of the radio band, see the next page, [Wi-Fi](/networking/08-wifi/)). Not every card and driver can do it. A mirror port at the switch does not help here: a cable carries no radio frames.
@@ -446,6 +456,8 @@ Say the last row in a full sentence, because it is the proof that the network te
 ### Is it allowed?
 
 Captures contain other people's words: passwords in old protocols, mails, names. Ask for permission, record as little as possible (`-s 96`, exact filters), protect the file, and delete it afterwards. In many countries, listening without permission is a crime, also at work.
+
+**"You don't have permission to capture on that device":** recording shows the traffic of **all** users and programs, so the system asks for more rights. Use `sudo`, or let the administrator put you into the group that may capture (`wireshark` on Ubuntu).
 
 ### Traps
 

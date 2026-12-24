@@ -178,6 +178,8 @@ Both have 2. The listener knows 23, 5, 8 and 19, but not 6 or 15. With real numb
 
 **3. Hash: a fingerprint.** Any data becomes a short number of fixed length. A tiny change makes a completely different number. You cannot go back.
 
+**Why can nobody turn it back?** Because most of the data is thrown away. A film of 4 GB also becomes only 256 bits. So very many inputs have the same hash, and the function mixes so well that nobody can calculate one of them. You can only **guess**, calculate, and compare.
+
 **Hash and passwords:** a server must never store passwords, only something made from them. But SHA-256 is **too fast**: a thief of the database tries billions of words per second. So there are special **slow** functions: **bcrypt, scrypt, Argon2**. In addition, each user gets a random addition, the **salt**. Then two people with the same password have different entries, and ready-made tables (*rainbow tables*) are useless. Encrypting is no solution: whoever has the key reads all.
 
 ```console
@@ -280,6 +282,8 @@ In 1.3, the client **guesses** and sends its half at once. That saves one round 
 | **TLS 1.2** | 2008 | Good, if well configured |
 | **TLS 1.3** | 2018 | Best: faster, only good methods, more is hidden |
 
+**Why switch the old ones off, if every browser prefers 1.3?** An attacker in the middle can disturb the first messages, until both sides try something older and weaker. This is a **downgrade attack**. What the server does not know, nobody can force.
+
 People still say "SSL" and "SSL certificate" and mean TLS.
 
 ### Read a cipher suite
@@ -373,6 +377,8 @@ Without a name (`-noservername`), the server shows its **default** certificate, 
 **Resumption:** at the end of the handshake, the server gives a **ticket**. At the next visit, the client shows it, and the certificate part is left out. TLS 1.3 can even send data in the first packet (**0-RTT**). Danger: an attacker can record this packet and send it again (**replay**). So only for harmless requests such as GET.
 
 **Behind a load balancer**, a ticket can only be opened by a server that has the same **ticket key**. If each of four servers has its own, only about one visit in four is short. So share this key between all (and change it regularly), or end TLS at the balancer.
+
+**Protect the ticket key.** In TLS 1.2, the ticket contains the secret of the session, locked only with this key. Whoever steals it can open **recorded** sessions, in spite of ECDHE. So use a new one every few hours, at least every day, and destroy the old ones.
 
 ### What the client checks
 

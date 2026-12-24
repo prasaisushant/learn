@@ -273,6 +273,8 @@ Two words appear here. The **RIB** (routing information base) is the routing tab
 
 In hardware, the FIB is in a special memory, **TCAM**. It compares with three values: 0, 1 and "does not matter", in all lines at the same time. This is perfect for prefixes and access lists. The simpler **CAM** compares only exactly, for the MAC table. TCAM is expensive and small: if it is full, there is no room for more routes or access list lines.
 
+**What does a full TCAM look like?** `show ip route` still lists all routes, but some are missing in the hardware. Packets for these are lost, or the slow CPU must carry them. Cures: take only a default route or a part of the table from the provider, filter the very small networks, or divide the memory differently (on Cisco switches with an **SDM template**, which needs a restart).
+
 ### Static routes
 
 ```bash
@@ -355,6 +357,8 @@ $ on r1 ip route show 10.2.0.0/24
 
 As with bundles of cables, a **hash** decides, so that one connection stays on one way. Linux normally looks only at the two IP addresses. In our test, six connections between the same two computers all took r3. With `on r1 sysctl -w net.ipv4.fib_multipath_hash_policy=1` (inside the router of the lab, not on your own computer), the ports count too, and the connections spread. Test: `on r1 tcpdump -nn -i to-r2 'tcp[tcpflags] & tcp-syn != 0'` in a second terminal, and the same for `to-r3`, while the pc calls the server six times: `for i in 1 2 3 4 5 6; do on pc curl -s http://10.2.0.10/ >/dev/null; done`.
 
+**And why not one packet here, one packet there?** Because then packets overtake each other. The receiver of a TCP connection thinks that one is missing and asks again and again. So the sender repeats and slows down, although nothing was lost.
+
 **How many ways at most?** Cisco OSPF uses up to 4 equal ways if you say nothing. `maximum-paths 6` below `router ospf 1` allows more.
 
 This explains a classic riddle: "One of eight connections hangs, the others are fine." One of the equal ways is broken, and only some hashes meet it. In large networks with several layers of routers there is one more: if all layers use the **same** hash, the second layer gets only connections with the same result, and some lines stay empty (**hash polarization**). Cure: another start value (seed) for each device.
@@ -389,6 +393,8 @@ $ on r1 ip route get 10.2.0.10 ipproto tcp dport 22
 
 A frequent use: a server with two providers must answer over the line through which the question came. VPN programs work with rules, too. So with strange behaviour, look at `ip rule`, and not only at `ip route`.
 
+**The rule looks at the sender?** Test it without real traffic, on the router: `ip route get 198.51.100.4 from 10.20.0.7 iif eth1`. `from` is the sender, and `iif` the port through which the packet would come in.
+
 **Private addresses in the middle of a traceroute** (10.x, 172.16 to 172.31, 192.168.x) are normal. The routers forward your packet by its **public** destination. The private address is only the sender of the answer "time exceeded".
 
 **On Cisco devices** it is called **PBR** (policy-based routing). A **route map** is a list "if this, then that":
@@ -416,6 +422,10 @@ sudo ip -n r1 link set to-r3 master red
 ```
 
 The port `to-r3` now belongs to the VRF `red`. Its route disappears from the normal table, and is in `ip route show vrf red`. Test inside with `ip vrf exec red ping ...`. The management network of a router is often in its own VRF. On Cisco: `vrf definition RED`, `address-family ipv4`, and on the port `vrf forwarding RED` (this **deletes the address of the port**, so type it again), then `show ip route vrf RED`, `ping vrf RED 10.0.0.1`. A static route inside: `ip route vrf RED 0.0.0.0 0.0.0.0 10.9.1.254`.
+
+**Why does the management get its own VRF?** For two reasons. It has its own default route, so you still reach the device when the normal routing is broken. And users have no route to the management address at all.
+
+**Internet for a VRF** (typical form, not run by us): `ip route vrf GUEST 0.0.0.0 0.0.0.0 203.0.113.1 global`. The word `global` says: look for the next hop in the normal table. So the guests get out, but they do not see the other routes. The way **back** to the guest network needs a route or NAT, too.
 
 ### Follow the way: traceroute and mtr
 
@@ -447,6 +457,8 @@ traceroute to 10.2.0.10 (10.2.0.10), 30 hops max, 60 byte packets
 `-n`: no names, faster. `-q 1`: one packet per step instead of three. `-w 1`: wait only 1 second. `30 hops max`: gives up after 30 routers. Each line: number, address of the router, time there **and back**. Which address? A router has several, and answers with **one** of them: on Linux normally the one of the port through which the *answer* leaves. So if the way back is different, you may see an address that does not lie on the way there. Do not conclude too fast that the packet went over this port.
 
 By default, Linux and Cisco send UDP to high ports, Windows (`tracert`) sends ping. A firewall may block one and not the other. `-I` uses ping, `-T -p 443` uses TCP to port 443, which nearly always comes through.
+
+**How does traceroute know that it has arrived?** With UDP, it uses a high port on which no program listens. So the target answers "port unreachable". With ping, the target sends an echo reply. Then the program stops.
 
 **Four things that fool people:**
 
@@ -482,6 +494,8 @@ The answers come from **ICMP**, the messenger service of IP:
 | 5 | Redirect | "There is a better router in your own network" |
 | 11 | Time exceeded | TTL is 0: traceroute, or a loop |
 
+**Cisco writes these answers as letters** into its traceroute: `!H` = host unreachable, `!N` = network unreachable, `!A` = forbidden, mostly by an access list, and `*` = no answer in time.
+
 **How does the sender know which packet is meant?** Every ICMP error carries a piece of the packet that caused it: its IP header and at least the next 8 bytes. In these 8 bytes are the port numbers. So the computer, a NAT router and a firewall can find the right connection.
 
 **Redirect** comes when a packet leaves the router through the same port through which it came in: the sender could have asked the other router directly. An attacker can send false ones and lead traffic to himself. So it is often switched off, on two sides. The **router** no longer sends them: Cisco `no ip redirects` at the port, Linux `send_redirects=0`. The **computer** no longer believes them: Linux `net.ipv4.conf.all.accept_redirects=0` **and** the same for each card, for example `net.ipv4.conf.eth0.accept_redirects=0`. On a computer that is not a router, `all` alone is not enough.
@@ -499,6 +513,8 @@ The answers come from **ICMP**, the messenger service of IP:
 ```
 
 The same two addresses in turn: this is always a loop. `ping` says "Time to live exceeded".
+
+**The same address several times in a row** (not in turn) is something else. Behind a NAT, all inner routers may answer under **one** public address. This is no loop.
 
 **Asymmetric routing:** there over A, back over B. For routers, this is normal and fine. On the internet, it is the usual case. But a **stateful firewall** that sees only one direction blocks the connection, because for it, the answer belongs to nothing.
 

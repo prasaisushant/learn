@@ -164,6 +164,8 @@ The normal network cable has eight thin wires, twisted in four pairs. Why twiste
 
 **100 metres** is the limit for copper in total: 90 m in the wall and 10 m for the short cables at both ends. Behind that, the signal is too weak. This loss over distance is called **attenuation**.
 
+The signal gets weaker for three reasons: a longer cable, a thinner wire, and a **higher frequency**. More speed needs higher frequencies. So a cable that is good for 1 Gbit/s over 100 m may be too long for 10.
+
 **The weakest part decides.** Cable, socket, **patch panel** (the strip in the cabinet where the cables from the rooms end) and **patch cord** (the short cable from there to the switch) make one chain. A fine Cat 6A cable on an old Cat 5e panel is a Cat 5e line. So buy and check **all** parts in the same category.
 
 **Do not lengthen a cable in the wall with a coupler** (a small box with two RJ45 sockets). It adds contacts that become loose or corrode, the pairs are untwisted there, and after two years nobody remembers where it is. Lay one unbroken cable from the panel to the socket.
@@ -191,6 +193,10 @@ The normal network cable has eight thin wires, twisted in four pairs. Why twiste
 ### The plug: RJ45, T568A and T568B
 
 The plug with eight contacts is called **RJ45** (more exactly 8P8C). The narrow one of telephones is **RJ11** (6 places, 2 or 4 wires used).
+
+**The small clip matters.** It holds the plug in the socket. If it is broken, the plug slides out a little, and the link comes and goes. Take a new cord, or put on a new plug.
+
+**An RJ11 plug fits into an RJ45 socket, but do not do it.** It can bend the outer contacts 1 and 8. And an old telephone line rings with a voltage that can damage a network port.
 
 There are two standards for the order of the colours. Hold the plug with the contacts up and the cable towards you, and count from the left:
 
@@ -223,6 +229,8 @@ Only orange and green are exchanged. It does not matter which one you use, but *
 
 **A nasty fault: the split pair.** All pins are connected one to one, but the pins 3 and 6 use wires from two *different* twisted pairs. A simple tester says "good", because the current flows. But the twist does not help, so there is much crosstalk. You need a tester that also measures crosstalk: a certifier, or a better wiremap tester that can show "split pair". Follow the colours of T568A or B, and it does not happen.
 
+**Two more faults that sound alike:** a **reversed pair** means that the two wires of **one** pair are exchanged. A **crossed** (transposed) pair means that **two whole pairs** are exchanged, for example when one end is T568A and the other T568B.
+
 ### Names of Ethernet standards
 
 They look difficult, but they are built like this: `1000BASE-T` = speed in Mbit/s, "base band", and the medium. ("Base band" means that the signal uses the whole cable for itself. A `G` after the number means Gbit/s.)
@@ -240,6 +248,10 @@ They look difficult, but they are built like this: `1000BASE-T` = speed in Mbit/
 | 25, 40, 100, 400G | several | | Mostly fibre, several lanes in parallel |
 
 `T` is twisted pair. `S` is short, and `L` is long.
+
+**Which cable for which speed, at 100 m?** 2.5 Gbit/s runs on **Cat 5e**, 5 Gbit/s on **Cat 6**, and 10 Gbit/s on **Cat 6a**.
+
+**10 Gbit/s copper as a small module** (SFP+ with an RJ45 socket) reaches usually only about **30 m**, because the slot gives little power. A port that is built in reaches 100 m.
 
 **The letters for fibre are about the light, not about metres.** The `S` in SX and SR stands for **short wavelength** (850 nm). The `L` in LX and LR stands for **long wavelength** (1310 nm). Long wavelength on single-mode fibre also reaches further, 5 to 10 km with 1000BASE-LX. So "short" and "long" fit both, but the name means the light. Many data sheets also read SR and LR as "short reach" and "long reach".
 
@@ -261,6 +273,10 @@ A fibre is a glass thread, thinner than a hair in its core. A laser or a lamp se
 
 **If copper must go outside,** lightning nearby can send a high voltage through the cable into the switch. Put a **surge protector** for Ethernet where the cable enters the building, and connect it to the ground of the building. Fibre does not have this problem.
 
+**An access point outside** needs more than this. A housing against water and dust (class IP67 for example), and made for heat and frost. A cable whose jacket stands sun and water. Tight connectors. And a **drip loop**: let the cable hang down in an arc before it enters the wall, so that the rain drips off and does not run inside.
+
+**Light can be tapped, too.** If somebody bends a fibre sharply, a little light comes out. If **all** links in one cable suddenly lose some dB, something has happened to it: damage, work on the cable, or a tap. Find the place with an OTDR, look at it, and encrypt important lines.
+
 There are two kinds, and **they do not fit together**:
 
 | | **Multimode** (MMF) | **Single-mode** (SMF) |
@@ -273,6 +289,8 @@ There are two kinds, and **they do not fit together**:
 | Where | Inside one building or data centre | Between buildings and cities |
 
 **nm** is the **wavelength**, the "colour" of the light, in nanometres (millionths of a millimetre). These colours are invisible, and a receiver is made for one of them. The colour of the *jacket* is only a habit: read the printing on the cable (OM or OS class) to be sure.
+
+**How does the light stay inside?** In the middle is the **core**. Around it lies the **cladding**, another kind of glass. At the border between the two, the light is thrown back into the core, like by a mirror (**total internal reflection**). Outside come a protecting coat, strong threads and the jacket.
 
 **In plain words:** multimode is a wide corridor. Many people walk through it at the same time and bump into the walls, so they arrive a bit one after the other. After some hundred metres, the groups mix. Single-mode is a corridor so narrow that everybody must walk straight in one line. This is called **modal dispersion**. Faster bits are shorter, so their groups mix after a shorter way: the higher the speed, the shorter multimode can be.
 
@@ -342,6 +360,8 @@ seg Single-mode fibre | thin core, laser | orange
 
 A switch for fibre has empty slots. You put a small module into it, the **transceiver** (transmitter and receiver). So the same switch can use copper, short or long fibre.
 
+**You can change it while the switch runs** (**hot-swappable**). Put the module in or take it out, without switching anything off. Only the link of this one port is interrupted.
+
 If the device has no slot, or the way is longer than 100 metres, a **media converter** helps: a small box that changes copper Ethernet into fibre and back, on layer 1. You normally need two, one at each end.
 
 | Form | Speed |
@@ -354,6 +374,8 @@ If the device has no slot, or the way is longer than 100 metres, a **media conve
 | **QSFP-DD**, **OSFP** | 400 Gbit/s and more |
 
 **Lanes and breakout.** SFP, SFP+ and SFP28 have one lane. QSFP+ (40 Gbit/s) is 4 × 10, and QSFP28 is 4 × 25. So one large port can be **split** with a **breakout cable** into four ports with 10 or 25 Gbit/s, for example for four servers. The switch must support it and be configured for it. A module such as LR4 cannot be split: it puts its four lanes as four colours into one pair of fibres.
+
+**100 Gbit/s on multimode** (100GBASE-SR4) uses a wide plug with 12 fibres (**MPO**). Four send, four receive, each with 25 Gbit/s. The four in the middle stay dark.
 
 **Many colours in one fibre: WDM** (wavelength division multiplexing). Between two buildings, you have only two fibres, but need eight links. Give each link its own colour of light, mix all of them into one fibre, and separate them at the other end, like a prism. The mixing box is called a **multiplexer** (mux), one at each end. It is often only glass, without power. Each transceiver must send in the colour of its input.
 
@@ -368,6 +390,8 @@ Both ends need the same speed and the same wavelength, and both must fit the fib
 **Old and new together:** a 1 Gbit/s SFP usually works in an SFP+ port, then at 1 Gbit/s (check the list of the switch). The other way round, a 10 Gbit/s SFP+ in an SFP port does **not** work. And fibre optics of 10 Gbit/s do not agree on a lower speed as copper does. So both ends need the same speed and the same type.
 
 **Fibre Channel** is not Ethernet. It is another network, for storage (SAN), with its own switches and its own modules that look like SFP.
+
+**The module fits into the slot, but does not work.** A Fibre Channel module looks like SFP+, but it speaks another language with other speeds (8, 16, 32 Gbit/s) and other frames. Module **and** port must support the same protocol and the same speed. Only a few special modules can do both.
 
 ### Power over Ethernet
 
@@ -409,6 +433,14 @@ Data and power use the same wires without disturbing each other: the power is eq
 
 **Remember what hangs on the switch.** Restart it, and all phones, cameras and access points restart, too: 5 to 15 minutes until everything is back. Some switches have **perpetual PoE** (the power stays on during a restart) and **fast PoE** (power comes back before the system of the switch is ready). And spread the access points of one floor over two switches.
 
+**After a restart, PoE begins anew,** port by port, the ones with high priority first. If the budget is tight, **another** device than before may stay dark.
+
+**Do not put all access points of one floor on one switch.** Divide neighbours: 1, 3, 5 on switch A, and 2, 4, 6 on switch B. If one switch dies, the Wi-Fi is weaker, but it is still there.
+
+**An access point with two network ports** can hang on two switches with the same VLANs. One port works, and the other waits. Never let both work separately, because that is a loop.
+
+**Save power at night?** A script or the clock of the switch can switch PoE off. Do this only for ports whose device you know. Never for emergency phones, doors and cameras. Begin with one floor, and keep a simple way to switch it on by hand.
+
 **On Cisco devices** (from the documentation of Cisco, not run by us). Where do you type this? A switch has two moods. In the **normal mode**, you only look: all commands with `show`. In the **configuration mode**, you change things. There, a line such as `interface g1/0/5` first says **which** port you mean, and the next lines count for this port. The word `no` in front of a command takes it back: `shutdown` switches a port off, `no shutdown` on. More on the page [Switches and routers](/networking/10-network-devices/).
 
 | Command at the interface | Effect |
@@ -444,6 +476,10 @@ Gi1/0/13  auto   power-deny 0.0     Ieee PD             4     30.0
 - **Power**: what is reserved now. **Class**: 0 to 8. **Max**: the most that this port gives.
 
 If the switch has no PoE, a **PoE injector** between switch and device adds the power.
+
+**An old injector, and the link stays at 100 Mbit/s?** It carries data on only two pairs and uses the other two only for power. For 1 Gbit/s, all four pairs must carry data. Buy an injector for gigabit.
+
+**Some small switches need no power supply.** They get their own power by PoE from the next switch, through the uplink port.
 
 **An injector has two sockets.** `Data in` (or `LAN`) goes to the switch. `Data + power out` (or `PoE`) goes to the device. Swap them, and the device stays dark. A **splitter** does the opposite and sits at the end: it takes PoE from the cable and gives normal data plus a small power plug (5, 9 or 12 volts), for a device that knows no PoE.
 
@@ -722,6 +758,10 @@ The receiver gets -19.4 dBm. This is below the warning (-14.4) and even below th
 | **Visual fault locator** | A red laser. It shines out where the fibre is broken |
 | **Power meter** | Measures the light level in dBm |
 | **Network tap** | A box in the cable that copies all traffic for a capture |
+
+**Two tests with different limits:** the **permanent link** is only the cable in the wall, from panel to socket, at most **90 m**. The **channel** is the whole way with the patch cords, at most **100 m**.
+
+**The toner is silent?** Pull the cable out of the switch first. A connected port swallows the tone. Or use a digital toner, which works with live ports, too.
 
 **Read the curve of an OTDR:** the slope is the loss of the fibre per kilometre. A small step down without a peak is a splice or a tight bend. A peak with a step is a plug. A large peak, and then only noise: the end, or a break.
 

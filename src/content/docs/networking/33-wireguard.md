@@ -152,6 +152,10 @@ It does **not** give: protection against viruses, anonymity (the operator of the
 | Good | The company filter also protects at home; safe in the café | Fast, saves the line of the company |
 | Bad | Slow; video conferences go twice through the office | The laptop is in two networks at the same time |
 
+**Everything in the tunnel, and the printer at home is gone.** With a full tunnel, the PC may no longer reach the devices in your own network until you switch the VPN off. If the rules of the company allow it, tick "allow local LAN access", or use a split tunnel.
+
+**A middle way for video meetings:** send only the published media addresses of the meeting service directly, because this traffic is encrypted itself. All the rest stays in the tunnel.
+
 **Everything into the tunnel, except one thing.** The encrypted packets themselves must still go to the VPN server over the normal line. So one route stays outside: only for the public address of the server (`/32`), over the old gateway. Without it, the tunnel would try to go through itself.
 
 ### Keys
@@ -241,6 +245,8 @@ Consequences:
 
 - On the gateway, each laptop gets **only its own address**, `/32`.
 - On the laptop, `AllowedIPs` decides about split and full: the company networks, or `0.0.0.0/0, ::/0` for everything.
+
+**OSPF through WireGuard:** WireGuard does not only encrypt, it also **sorts** by `AllowedIPs`. So make **one interface for each neighbour**, with `AllowedIPs = 0.0.0.0/0`. And write `Table = off`, so that `wg-quick` sets no routes. Then OSPF decides about the way. (`224.0.0.5`, the group of OSPF, is contained in 0.0.0.0/0.)
 
 **The leak that many forget: IPv6.** A tunnel with only `0.0.0.0/0` takes only IPv4. If you have IPv6 at home, all those pages still go out **beside** the tunnel, with your home address. Two cures: give the tunnel an IPv6 address and `::/0`, too. Or let the VPN program block IPv6 while it is connected.
 

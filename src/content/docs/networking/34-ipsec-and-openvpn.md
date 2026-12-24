@@ -192,6 +192,8 @@ IKEv1 (old) has six messages in "main mode" or three in the unsafe "aggressive m
 
 Here it is about the data: the method for ESP, and above all the **traffic selectors**: from which network to which network? In old words: "interesting traffic", "crypto ACL", "proxy IDs".
 
+**How many SAs?** With a crypto ACL, **each line** (each pair of networks) gets its own pair, one SA for each direction. So 6 lines make 12 SAs. Fewer: put the networks together into bigger ones, or use a tunnel interface (route-based), which needs only one pair.
+
 They must be **mirror images**:
 
 | | gw1 | gw2 |
@@ -402,6 +404,8 @@ Real messages from the lab, with `swanctl --initiate --child lan`:
 | `NO_PROPOSAL_CHOSEN` later | 2 | ESP method or PFS |
 | All up, `in` = 0 | Data | Firewall for ESP, NAT exemption, way back, firewall behind |
 
+**The first messages come through, but `IKE_AUTH` never does?** With certificates, this message is large and is cut into IP fragments. Some networks throw fragments away. The cure: **IKEv2 fragmentation** (RFC 7383) on both sides. Then IKE itself cuts the message into small ones. Smaller certificates (elliptic curves) help, too.
+
 **The side that refuses knows more.** For safety, it sends only a short word. In its own log stands the reason. So always ask for the log of the **other** side.
 
 ## On Cisco devices
@@ -448,6 +452,22 @@ Read it in blocks: methods for phase 1; when to use them; the secret; who the ot
 | `show crypto ikev2 sa` | Phase 1. Good: `READY` |
 | `show crypto isakmp sa` | Phase 1 for IKEv1. Good: `QM_IDLE` (quick mode idle: phase 1 is ready and waits). `MM_NO_STATE`: nothing agreed: neighbour not reachable, UDP 500 blocked, or methods do not fit. `MM_KEY_EXCH`: keys exchanged, but the login fails, usually a **wrong pre-shared key** |
 | `show crypto ipsec sa` | Phase 2. Look at `#pkts encaps` (packed) and `#pkts decaps` (unpacked) |
+
+**Phase 1 for the old IKEv1,** because you still meet it (typical form, not run by us):
+
+```text
+crypto isakmp policy 10
+ encryption aes 256
+ hash sha256
+ authentication pre-share
+ group 14
+ lifetime 86400
+crypto isakmp key Kx7pQ2 address 198.51.100.1
+```
+
+Method, hash, kind of login, Diffie-Hellman group, and the life time in seconds. The last line is the shared secret for this one neighbour.
+
+**One word for everything:** `show crypto session`. `UP-ACTIVE` = both phases stand. `UP-IDLE` = phase 1 stands, but there is no phase 2. `DOWN-NEGOTIATING` = phase 1 is being tried. `DOWN` = nothing.
 
 `encaps` grows and `decaps` does not: your packets go out, nothing comes back.
 
@@ -503,6 +523,10 @@ keepalive 10 60
 | `data-ciphers` | Allowed methods |
 | `keepalive 10 60` | Ask every 10 s, after 60 s without an answer, start again |
 
+**What does `def1` mean?** The server does not delete your default route. It adds two halves: `0.0.0.0/1` and `128.0.0.0/1`. Together they cover all addresses. And because `/1` is more exact than `/0`, they win. When the tunnel ends, they disappear, and the old route works again.
+
+**A lock before the lock: `tls-crypt`** (older: `tls-auth`). All clients share one more key. The server throws away every packet without the right mark, silently and **before** the TLS handshake. So scanners get no answer, and holes in TLS are harder to reach. `tls-crypt` also encrypts the handshake. It does not replace the certificates, because the key is the same for everybody.
+
 The client has `client`, `remote 203.0.113.1 1194`, `nobind` (no fixed own port), and very important: `remote-cert-tls server` and `verify-x509-name vpn.shop.example name`. Without these, any other client with a valid certificate could play the server.
 
 **Two people are thrown out in turns, every minute?** They use the **same** certificate. OpenVPN knows a client by the name inside it (CN), and the second one pushes out the first. The option `duplicate-cn` allows it, but then you can neither tell them apart nor lock only one. Give each device its own certificate.
@@ -534,7 +558,11 @@ default via 192.0.2.254 dev eth0
 
 **TCP only in an emergency.** TCP in TCP: two layers want to repair the same loss. The outer TCP holds back everything until the lost packet is there. In the meantime, the clock of the inner TCP runs out, and it sends everything again, into a line that is already in trouble. The connection crawls.
 
+**`TLS key negotiation failed to occur within 60 seconds`** sounds like a certificate, but mostly it means: **no answer at all**. Look at UDP 1194 in the firewall, the address, and whether the server runs. It has nothing to do with the password, because that is checked only later.
+
 **Other names** for exams: **PPTP** (old, broken, never use), **L2TP/IPsec** (L2TP does not encrypt, IPsec does it), **SSTP** (Microsoft, over TLS), **always-on VPN** (the computer connects by itself, even before the login, and can do nothing without the tunnel).
+
+**Per-app VPN:** on a managed phone, only the apps of the company go through the tunnel. The private ones go directly to the internet. The device management (MDM) sets this up.
 
 **Kill switch:** a function in many VPN programs. If the tunnel breaks, it blocks **all** traffic. So nothing leaves the computer unprotected in the minute before the tunnel is back.
 
@@ -696,8 +724,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Clouds:** VPN gateways of AWS, Azure and Google are IPsec with IKEv2, and BGP if you want. AWS always gives you **two** tunnels, Google with HA VPN too, Azure only in *active-active* mode. Set up both: the provider repairs one of them now and then.
-- **Phones and Windows** have IKEv2 built in, no extra program needed.
+- **Clouds:** VPN gateways of AWS, Azure and Google are IPsec with IKEv2, and BGP if you want. AWS always gives you **two** tunnels, Google with HA VPN too, Azure only in *active-active* mode. Set up both: the provider repairs one of them now and then. And take BGP and not static routes: if a tunnel is dead, the messages of BGP stop, its routes disappear, and the traffic moves to the other tunnel by itself. An SA can look "up" although nothing passes any more.
+- **Phones and Windows** have IKEv2 built in, no extra program needed. With **MOBIKE**, an addition to IKEv2, the tunnel even survives the change from Wi-Fi to mobile data: the device only tells the gateway its new address.
 - **MACsec** (802.1AE) encrypts one cable at layer 2: between two switches or data centres.
 - **Monitoring:** not only "phase 1 up" but a ping through the tunnel.
 

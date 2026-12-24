@@ -158,6 +158,8 @@ The web server is a problem: strangers must reach it. If it stands inside and is
 
 Always make this table first. The rules are then only a translation. The most important row is `dmz`: a hacked web server must not get further.
 
+**Mail fits into this picture, too.** In the dmz stands a **mail relay** (mail gateway). It takes the mail from the internet and filters spam and viruses. Only this one machine may then open SMTP to the real mail server inside.
+
 ### Kinds of firewalls
 
 | Kind | Looks at | Example |
@@ -168,6 +170,8 @@ Always make this table first. The rules are then only a translation. The most im
 | **WAF** (web application firewall) | HTTP requests: for example **SQL injection** (somebody types database commands into a form field) | ModSecurity, Cloudflare |
 | **UTM** (unified threat management) | One box with everything for small companies: firewall, virus filter, spam filter, VPN | |
 | **Host firewall** | On the computer itself | ufw, Windows Defender Firewall |
+
+**ufw on a server far away: the order saves you.** After `enable`, ufw blocks everything that comes in. So first `sudo ufw allow OpenSSH` (or `22/tcp`), then `sudo ufw enable`, then `sudo ufw status`, and test a **second** login before you close the first one. Locked out? Then only the console helps, with the same `allow` command.
 
 **Two attacks that a WAF should know.** SQL injection you have just seen. **XSS** (cross-site scripting): somebody hides a script in a page, for example in a comment, and it runs in the browser of each visitor. But the real repair is **in the program**. Against SQL injection: never glue input into a database command (**parameterised queries**). Against XSS: show input only as text (**escaping**). The WAF is only a second net.
 
@@ -214,6 +218,8 @@ Change it: *Settings*, *Network & internet*, your network, *Private* or *Public*
    First line: is it on, for each profile? Second: the new rule: incoming, TCP, own port 5500, only in these profiles, only from this network, allow. Third: switch the rule off again without deleting it.
 
 **An allow rule and a block rule fit both?** On Windows, **block wins**. The order in which you made the rules does not matter. So a forgotten block rule beats every new allow rule.
+
+**The file server answers ping, but its shares open only for people in the same VLAN?** The ready-made Windows rules for file sharing (*SMB-In*) are often limited to **Local subnet**, under *Scope*. Add the other networks there.
 
 **Never switch the whole firewall off** "because the program does not work". Then every service of the computer is open. If you must know whether the firewall is the cause, switch it off for **one minute** with `Set-NetFirewallProfile -Profile Private -Enabled False`, test, and back with `True`. (Windows parts: not run by us.)
 
@@ -417,6 +423,8 @@ interface GigabitEthernet0/2
 
 **Extended, named:**
 
+**The list is too long for the hardware.** Switches keep access lists in the small memory TCAM. If a list does not fit, the result depends on the device: the list is not used at all, or packets go to the slow CPU, or they are lost. So look at the log after every long list. On many Catalyst switches, `show platform hardware fed switch active fwd-asic resource tcam utilization` shows the use.
+
 ```text
 ip access-list extended FROM-DMZ
  10 permit tcp host 10.2.0.80 host 10.1.0.20 eq 5432
@@ -436,6 +444,8 @@ interface GigabitEthernet0/1
 | `log` | Report matches |
 | `in` / `out` | **Seen from the router:** in = the packet comes from the cable into the router |
 
+**Move a line up:** first `no 20`, then `5 permit ...`. The other order does not work: IOS refuses a line that already stands in the list, whatever number it has. Then you delete the old one and have none. (During the change, the line is missing for a moment. For important traffic, build a new list with another name and bind that one.)
+
 **Do not forget DHCP.** An access list `in` at a network with PCs says `permit ip 10.1.30.0 0.0.0.255 any`. A new PC has no address yet and sends from **0.0.0.0**. The line does not fit, and the invisible `deny` at the end throws the Discover away. So write before it: `permit udp any eq bootpc any eq bootps` (from port 68 to port 67).
 
 **Be careful with `log`.** The first packet of each connection gives a message at once, with sender, target and port. More packets of the same kind are counted and reported about every 5 minutes. The processor must do this work. On a busy `permit` line, it makes the device slow and buries the important messages. Use it at `deny` lines, or only for a short time.
@@ -443,6 +453,8 @@ interface GigabitEthernet0/1
 **No free number between two lines?** `ip access-list resequence HR 10 10` gives new numbers to list HR: start at 10, in steps of 10.
 
 One list per interface, per direction, per protocol (IPv4, IPv6). Packets that the router creates itself are not checked by an `out` list.
+
+**With subinterfaces,** the list belongs to the subinterface of the VLAN, such as `g0/1.20`. A list on the physical port does not filter their tagged traffic.
 
 **A list that does not exist blocks nothing.** Type `ip access-group OFICE in` with a typing error, and the router says nothing and lets **everything** through. The same with an empty list. As soon as the first line stands in it, the invisible "deny all" at the end is active, too. So after binding, always check with `show ip interface g0/1` **and** `show access-lists` that both names are the same.
 
@@ -487,6 +499,8 @@ Extended IP access list FROM-DMZ
 ```
 
 Number, rule, and **how often it matched**. `www` is the name for 80. `show ip interface GigabitEthernet0/1` shows which list is bound to an interface: `Inbound access list is FROM-DMZ`.
+
+Other names for ports that you will see: `domain` = 53 (DNS), `bootps` = 67 and `bootpc` = 68 (DHCP), `smtp` = 25. You typed 53, and the router shows `domain`: nobody has changed your list.
 
 **IPv6:** `ipv6 access-list NAME`, always extended and named, with prefix instead of wildcard, bound with `ipv6 traffic-filter NAME in`. Never block ICMPv6 completely. Before the last deny, Cisco adds two invisible permits for neighbour discovery. If you write your own `deny ipv6 any any`, they no longer work.
 
@@ -539,6 +553,8 @@ interface GigabitEthernet0/1
 ```
 
 Zones; what traffic (class map; `match-any` = one of the lines must fit); what to do with it (policy map; `class-default` = everything else); from where to where (zone pair; `service-policy` binds the policy to it); which interface belongs where. Answers come back because of `inspect`. (Typical form, not run by us.)
+
+**Two special cases.** An interface **without** a zone cannot talk to interfaces **with** a zone. So if you forget one, it is cut off. And the router itself has its own zone, **`self`**. Traffic to and from the router (SSH, OSPF) is allowed, until you make a zone pair with `self`.
 
 **Practise:** what does this list do, bound `in` on the interface of 10.1.0.0/24?
 

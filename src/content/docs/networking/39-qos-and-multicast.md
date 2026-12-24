@@ -158,11 +158,17 @@ The phone has a remedy against jitter: the **jitter buffer**. It collects packet
 | **Web, SSH** | Little | Noticeable | TCP repeats |
 | **Backup, download** | Takes all it can get | Does not matter | TCP repeats |
 
+**A film is not a video conference.** A recorded film goes only one way, and the player keeps some seconds in advance. So delay and jitter hardly matter. It belongs into a normal or low class. **E-mail** is similar: two seconds more hurt nobody.
+
+**Why does a meeting with 20 people not need 20 full pictures?** Most services use a server that passes the streams on (**SFU**). It sends the speaker in high quality and all others small. Without a server, everybody would have to send to everybody (*mesh*). A third form mixes everything into one picture on the server (**MCU**).
+
 ### The three steps
 
 1. **Classify:** what is it? (Port, address, application.)
 2. **Mark:** write it on the packet, as early as possible, so that the others need not guess again.
 3. **Treat:** where there is a jam: which queue, how much, what is dropped? What **one** device does with a packet because of its mark is called **PHB** (per-hop behaviour). Per hop, because each router decides **for itself**. The mark is only a wish. The next company may ignore or overwrite it.
+
+**Port 443 is everything today:** the film, the meeting, the backup. So the router must recognize the **application**. At Cisco, this is **NBAR**: `match protocol ...` in the class. It looks at names in DNS and TLS, and at the behaviour.
 
 **Two schools of QoS.** You may meet these names in an exam:
 
@@ -200,6 +206,8 @@ At layer 2, there are 3 bits in the VLAN tag: **CoS** (802.1p), 0 to 7, voice 5.
 
 In tcpdump you see the whole old byte `tos`. EF = 46 shifted by two bits = `0xb8`.
 
+**Show only voice packets:** `tcpdump -n -v '(ip[1] & 0xfc) == 0xb8'`. `ip[1]` is the second byte of the IP header, because counting starts at 0. `& 0xfc` ignores the last two bits, which belong to another function (ECN).
+
 **Trust boundary:** any pc can write "I am voice". So the first switch decides whom it believes: the IP phone yes, the pc behind it no. Everything else is set to 0. **The internet does not care about your marks.** QoS works only in your own network and with contracts. Why the phone? The company manages it, and the switch recognizes it by CDP or LLDP. On his own pc, a user can write any mark.
 
 ### The queue
@@ -227,6 +235,8 @@ When more comes in than goes out, the packets wait. What then?
 | **WFQ, CBWFQ** | Several queues, each gets its share |
 | **LLQ** (low latency queuing) | CBWFQ **plus** one priority queue with a limit. The standard for voice. During a jam, everything above the limit is **dropped**. Without a jam, it may pass |
 | **fq_codel, CAKE** | Every connection gets an own small queue, and long waiting is punished. No configuration. The default on Linux |
+
+**Even the fast lane waits a little.** A packet that is already being sent is not interrupted. A big one of 1500 bytes takes 6 ms at 2 Mbit/s, and only 0.012 ms at 1 Gbit/s. So this matters only on slow lines.
 
 What if the queue is full? **Tail drop:** everything new is thrown away. **WRED:** start to drop a few before it is full, so that TCP slows down in time. Why is that better? When a full queue drops from **everybody** at the same moment, all TCP connections slow down together and then speed up together (**global synchronization**): the line swings between full and half empty. WRED takes a few at random, those with the lower mark first.
 
@@ -372,7 +382,7 @@ interface GigabitEthernet0/0
 
 `show policy-map interface GigabitEthernet0/0`: per class packets, bytes, drops, queue. Other words: `bandwidth percent 30` (guaranteed), `police 10000000` (hard limit), `random-detect` (WRED), `set dscp ef` (mark). On switches with IP phones: `auto qos voip cisco-phone` on the port, it makes everything at once. Or only `trust device cisco-phone` (Catalyst 9000; on very old switches `mls qos trust device cisco-phone`).
 
-**Percent of what?** `bandwidth percent 30` means 30 % of the whole line. `bandwidth remaining percent 50` means half of what is **left** after the priority class. Example: 100 Mbit/s, 20 % priority. 80 are left, and half of it is **40 Mbit/s**.
+**Percent of what?** `bandwidth percent 30` means 30 % of the whole line. (If the policy sits **inside** a policy with `shape`, it means 30 % of the shaped speed. So with `shape average 50000000` on a port with 1 Gbit/s, it is 15 Mbit/s.) `bandwidth remaining percent 50` means half of what is **left** after the priority class. Example: 100 Mbit/s, 20 % priority. 80 are left, and half of it is **40 Mbit/s**.
 
 **Marking looks like this.** It is done early, where the packets come in:
 
@@ -405,10 +415,12 @@ A television picture with 8 Mbit/s for 500 rooms: unicast 4 Gbit/s, multicast 8 
 
 | Range | For |
 | --- | --- |
-| `224.0.0.0/24` | Only this network, never routed: .1 all devices, .2 all routers, .5 and .6 OSPF, .18 VRRP, .251 mDNS |
+| `224.0.0.0/24` | Only this network, never routed: .1 all devices, .2 all routers, .5 and .6 OSPF, .10 EIGRP, .18 VRRP, .102 HSRP version 2, .251 mDNS |
 | `232.0.0.0/8` | SSM (source-specific multicast): the receiver also names the **sender**. Nobody else can send into it, and no meeting point is needed |
 | `239.0.0.0/8` | Private, for your own use |
 | `ff00::/8` | IPv6 |
+
+**Keep a group inside the house:** `ip multicast boundary 10` at an interface, with an access list 10 that forbids `239.0.0.0/8`. Then neither the wishes for these groups nor their packets cross this border.
 
 **"My phone does not find the printer in the other VLAN."** Now you see why: printers and screens announce themselves by mDNS to 224.0.0.251, and this range is never routed. Cure: an **mDNS gateway** (reflector) on the router, switch or Wi-Fi controller (on Linux, the program Avahi can do it), plus a firewall rule only for the needed ports. See [DNS: own zones and DNSSEC](/networking/22-dns-advanced/).
 
@@ -443,6 +455,8 @@ $ ip maddr show dev eth0
 | **IGMPv2** | Plus **"I leave"**. The router then asks: "Does anybody else want it?" Only if nobody answers does it stop the stream |
 | **IGMPv3** | Plus "only from **this sender**". Needed for SSM. (IPv6: MLDv2) |
 
+**A faster goodbye: immediate leave.** The switch cuts the port at once at the first "I leave", without asking whether anybody else is watching. This is right only if exactly **one** receiver is at the port. Behind a small switch, the second television loses its picture.
+
 **Where does the question go?** "Who wants something?" goes to 224.0.0.1, to all devices in the network.
 
 **IGMP snooping:** a switch would send multicast out of all ports, like a broadcast. With snooping, it listens to the IGMP messages and sends only where somebody has joined:
@@ -453,6 +467,8 @@ dev br0 port port3 grp 239.1.1.1 temp
 ```
 
 At bridge `br0`, only `port3` (tv1) gets this group. `temp` = learned, expires. Snooping needs somebody who asks regularly "does anybody still want it?": the **querier**, usually the router. **Without a querier, the entries expire after some minutes, and the picture stops.** A famous fault: "it always works for exactly four minutes."
+
+**Two routers in one network: who does the work?** There are two elections with different rules. The **querier** of IGMP is the one with the **lowest** IP address. The **designated router** of PIM is the one with the highest priority, and if equal, with the **highest** IP address. The DR sends the wishes of the network on, and reports local senders to the meeting point (RP).
 
 **A port without a viewer is in the list, too.** The switch also sends each group to the port where the multicast router or querier is (**mrouter port**, usually the uplink). The router must hear everything. This is no fault.
 

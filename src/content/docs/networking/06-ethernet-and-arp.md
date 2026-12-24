@@ -285,6 +285,8 @@ ARP works only inside your own network, because a broadcast does not pass a rout
 | In my network | The destination | The destination | The destination |
 | In another network | **The default gateway** | **The gateway** | The destination |
 
+**No ARP is needed on an old serial line** (PPP or HDLC). There is only one possible receiver at the other end, so there are no MAC addresses. But every Ethernet cable needs ARP for IPv4, even if only two routers hang on it.
+
 The second line is the heart of routing. The packet is addressed to the far server, but the frame is addressed to the router. You saw it in the lab about [layers](/networking/02-layers/).
 
 ### Read the ARP table
@@ -312,6 +314,8 @@ $ on pc1 ip neigh
 | Delete it | `sudo ip neigh flush all` | Windows: `arp -d *` (as administrator). macOS: `sudo arp -a -d` | `clear arp-cache` |
 | Fixed entry | `sudo ip neigh replace IP lladdr MAC dev eth0 nud permanent` | `arp -s IP MAC` | `arp IP MAC arpa` |
 
+**Only one entry on a Cisco device:** `clear ip arp 10.1.1.50` renews this one. `clear arp-cache` renews all.
+
 **How to read `show ip arp`** (typical form of Cisco, example values, not run by us):
 
 ```console
@@ -323,6 +327,8 @@ Internet  10.1.10.99              0   Incomplete      ARPA
 
 `Age` with a **minus**: an address of the router **itself**, it never gets old. A **number**: minutes since it was learned. **`Incomplete`**: the router asked, and nobody answered. `ARPA` = normal Ethernet.
 
+**Thousands of `Incomplete` entries** mean that somebody scans a large network behind this router. For each address, it must ask by ARP, and nobody answers. This costs memory and processor time (process `ARP Input`).
+
 **Why is the first ping often lost?** On a Cisco device, the first ping to a new neighbour typically looks like this (typical form, not run by us):
 
 ```text
@@ -332,6 +338,8 @@ Success rate is 80 percent (4/5)
 ```
 
 `.` = no answer, `!` = answer. The router had no ARP entry yet. It threw the first packet away while it asked for the MAC address. This is **normal**. Ping again, and you see `!!!!!`. The same happens if a layer 3 switch must first ask for a device in another VLAN.
+
+**The receiver of the question learns, too.** In the question stand the IP and MAC address of the asker. The asked device usually writes them down. So it can answer without asking back.
 
 **Strange fixed entries on Windows:** `arp -a` also shows `ff-ff-ff-ff-ff-ff` (broadcast) and addresses that begin with `01-00-5e` (multicast) as `static`. Windows writes them itself. They are no attack.
 
@@ -352,6 +360,8 @@ A host can also announce itself without being asked: "10.6.0.2 is at 02:00:00:00
 `arping -U -c 3 -I eth0 10.6.0.2` sends three of them by hand.
 
 **Proxy ARP:** a router can answer for others: "10.6.0.50? Give it to me." This helps hosts with a wrong mask, and also hides the mistake. Many administrators switch it off.
+
+**On Cisco, proxy ARP is on** if you do nothing. Switch it off on the interface with `no ip proxy-arp`. `show ip interface` shows the state in the line `Proxy ARP is enabled`.
 
 **A question that gets no answer:** a router ignores an ARP question if the sender's address does not belong to the subnet of this port. So a PC with a wrong address, or in the wrong VLAN, asks for the gateway again and again and hears nothing.
 
@@ -404,6 +414,8 @@ Vlan    Mac Address       Type        Ports
 ```
 
 `Vlan` is the network, `Type` says whether it was learned (`DYNAMIC`) or written by hand (`STATIC`), and `Ports` is the socket. Many MAC addresses behind one port mean: there is another switch or an access point.
+
+**`STATIC` with the port `CPU`** was not written by hand. This is an address of the switch **itself**, for example of its VLAN interface.
 
 `Gi1/0/1` is a port: `Gi` is short for GigabitEthernet, then **switch in the stack / module / port** (a stack is several switches that are joined and work as one; a single switch is number 1). On routers there are often only two numbers: module / port.
 

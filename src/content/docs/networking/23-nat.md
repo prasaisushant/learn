@@ -281,6 +281,8 @@ Now it works. The price: in the log of the web server, all inside users have the
 
 Each connection to **the same target address and port** needs an own port of the public address. The default range on Linux and on cloud devices is some ten thousands. Sounds like a lot. But a closed connection still occupies its entry for up to 120 seconds. A program that opens 1000 short connections per second to the same API has used up everything after one minute.
 
+**A second limit is in small routers:** they allow only a certain number of connections for each device, or to each target, as a protection against floods. Thirty phones behind one address, all to the same telephone provider, can reach it. Raise the limit, or make an exception for this provider.
+
 In the lab, we allow only four ports (2000 to 2003) and start eight downloads. Four get through at once. The others get **no** answer. They repeat their SYN, and some give up. The router counts:
 
 ```console
@@ -304,6 +306,8 @@ If count reaches max, the kernel writes `nf_conntrack: table full, dropping pack
 Remedies: keep connections open and use them again, more public addresses, shorter times, no NAT where it is not needed.
 
 And for a full **table** of connections: first find out who fills it (`sudo conntrack -L | sed 's/^[^=]*src=\([^ ]*\).*/\1/' | sort | uniq -c | sort -n` counts the entries for each sender: often one single computer with malware or a scan). Then, if there is enough memory, a larger table: `sudo sysctl -w net.netfilter.nf_conntrack_max=524288`.
+
+**Two details of the command:** `sort -n` sorts by number and puts the largest **last**. With `sort -rn`, the largest comes first. And for one column of a text with changing gaps, `awk '{print $4}'` is easier than `cut`: it takes the fourth word, however many spaces stand between.
 
 ### Time limits
 
@@ -352,6 +356,8 @@ Many providers have no more public addresses for each customer. They do a second
 **How does the provider know later who it was?** Many give each customer a fixed **block of ports** of a shared address, for example 1008 ports. So 64 customers fit on one address. The provider writes one log line per block, and not one per connection. A customer who needs more ports at once gets no new connections.
 
 How to recognise it: the address on the WAN side of your router is different from the one that a web page shows you. The consequence: **port forwarding on your own router has no effect**, because the router of the provider in front knows nothing of it. Ways out: IPv6, a public address for extra money, or a tunnel to a server outside ([WireGuard](/networking/33-wireguard/)).
+
+**"The web page thinks that I live in another city."** Pages guess the place by the public address, from a list. Behind CGNAT, this address belongs to the NAT device of the provider, perhaps 300 km away. You cannot correct this in your router.
 
 ### IPv6: NAT64 and DNS64
 
@@ -424,6 +430,8 @@ If the provider changes your public address, name the **interface** in place of 
 **A whole network in one line:** `ip nat inside source static network 10.1.5.0 198.51.100.0 /24`. The front part is exchanged, the last part stays: 10.1.5.77 becomes 198.51.100.77.
 
 **Two networks with the same private range,** for example after a company was bought: both have 10.1.0.0/16. For a short time, translate **both** sides into ranges that nobody uses, 1:1 as above. A sees B as 10.201.0.0/16, and B sees A as 10.202.0.0/16. The DNS must give the translated addresses. In the long run, one side gets new addresses.
+
+**Why must both sides be translated?** A PC with 10.1.4.7 wants to reach 10.1.9.20 on the other side. But this address lies in its **own** network. So it asks by ARP on its own cable, and never gives the packet to the router. A tunnel or a one-sided NAT does not help, because the packet does not even get there. The PC needs a **different** address as the target, 10.201.9.20.
 
 ```text
 R1# show ip nat translations

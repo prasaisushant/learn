@@ -379,15 +379,21 @@ router bgp 65001
 | `_64999_` | AS 64999 is anywhere in the path |
 | `_64999$` | AS 64999 is the origin |
 
+**The list alone does nothing.** A `route-map` must use it: `match as-path 1` in the route map, and `neighbor X route-map NAME in` or `out` at the neighbour. Or directly: `neighbor X filter-list 1 out`.
+
 `^` is the beginning, `$` the end, and `_` the border of a number: a gap, or the beginning or end of the path.
 
 New versions of FRR and Cisco IOS XR refuse all routes of eBGP neighbours until you configure a rule (RFC 8212). Our lab switches this off with `no bgp ebgp-requires-policy`, to keep it short. **In real life, leave it on.**
 
 Good habits for the internet: filter in both directions; accept no private addresses (**bogons**) and no own ones from outside; set a **maximum number of routes** per neighbour (`maximum-prefix`); a password on the session (TCP MD5 or TCP-AO); **TTL security** (GTSM), so that only direct neighbours can talk to you.
 
+**How does TTL security work?** `neighbor X ttl-security hops 1` on both sides. Each side sends with the highest TTL, 255. Every router on the way takes 1 away. So the receiver accepts only packets that arrive with **254 or more**. An attacker far away cannot do this, because he cannot start with more than 255.
+
 **The bogon list,** to refuse from outside: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.168.0.0/16`, the three networks for examples (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), `224.0.0.0/4`, `240.0.0.0/4`, and **your own** network.
 
 **A password for the session:** `neighbor 192.0.2.1 password Kx7`, the same on both sides. The log tells you what is wrong. `No MD5 digest`: the other side has no password. `Invalid MD5 digest`: the passwords differ.
+
+**A BGP password does not go through NAT.** The signature also covers the IP addresses. If a NAT router changes them, the signature is wrong.
 
 **The maximum on Cisco:** `neighbor X maximum-prefix 100`. If more come, the session is closed, and `show ip bgp summary` says `Idle (PfxCt)`. When the neighbour has repaired his filter: `clear ip bgp X`. Or add `restart 30`: try again by yourself after 30 minutes.
 
@@ -449,6 +455,8 @@ The same address is announced from **many** places in the world. The BGP of each
 
 **Long downloads and anycast do not fit well.** If the way changes in the middle, the packets arrive at another site that does not know the connection. So use anycast for DNS or only for the first request, and then send the user to a normal address of one site. Before you stop a site, let it become empty slowly.
 
+**Maintenance without lost packets:** before you close a session, mark your routes with the community **GSHUT** (`65535:0`, RFC 8326). Neighbours that know it give these routes a low local preference. The traffic moves to another way first, and then you close the session.
+
 ### On Cisco devices
 
 ```text
@@ -472,6 +480,8 @@ R1(config-router-af)# neighbor 10.0.10.2 prefix-list OURS out
 | `prefix-list OURS out` | Filter for what goes out |
 
 **`network` works only if exactly this route, with this mask, is in the routing table.** Often one adds `ip route 198.51.100.0 255.255.255.0 Null0` so that it is always there.
+
+**Routes from OSPF into BGP:** `redistribute ospf 1` takes only the inner routes (`O` and `O IA`). For the external ones, too: `redistribute ospf 1 match internal external 1 external 2`.
 
 **Several networks as one:** `aggregate-address 203.0.112.0 255.255.252.0 summary-only` announces one summary, and `summary-only` hides the parts. It lives only as long as at least one part is in the BGP table. The `network` line with a route to Null0 lives always.
 

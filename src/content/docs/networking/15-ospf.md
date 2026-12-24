@@ -147,6 +147,8 @@ OSPF runs directly on IP, protocol number **89**, without TCP or UDP. It uses th
 
 How the **router ID** is chosen: the one that you configured; otherwise the highest address of a loopback; otherwise the highest address of a port that is up. **Always configure it.** Cisco changes it only after `clear ip ospf process`.
 
+Do this in a maintenance window: the command drops **all** OSPF neighbours and routes for a short time. A restart of the router also takes the new ID.
+
 ### The configuration
 
 This is r1 in the lab:
@@ -209,6 +211,8 @@ Each router sends a **Hello** every 10 seconds. Without one for 40 seconds (**de
 | **Router ID must be different** | Configuration copied |
 | MTU | Neighbours appear, but **hang** in ExStart or Exchange. Each router writes the MTU of its port into its list, and refuses a list with a larger MTU than its own |
 | Network type | They may become Full, but the routes are missing |
+
+**One exception for the mask:** on a line of the type **point-to-point**, OSPF does not compare it. Then /24 and /25 become Full, and you do not notice the mistake. Correct it anyway.
 
 **Why no routes, although they are Full?** With the types point-to-point and broadcast, the timers are the same (10 and 40 seconds), so both become neighbours. But one draws the cable on its map as "a direct line to you", and the other as "a network with a designated router". The two drawings do not fit together, so the calculation cannot use this cable.
 
@@ -311,6 +315,8 @@ Without a configuration, the cost comes from the speed: **reference ÷ bandwidth
 | 10 Gbit/s | **1** | 10 |
 | 100 Gbit/s | **1** | 1 |
 
+**A tunnel looks terribly slow to OSPF.** On Cisco, a GRE tunnel has the value `bandwidth 100` (kbit/s), if nobody changes it. So its cost is 1000. If the tunnel should be used, set `ip ospf cost` at **both** ends.
+
 So with the old value, everything from 100 Mbit/s up is equal. Set `auto-cost reference-bandwidth 100000` (in Mbit/s) on **all** routers.
 
 **Only outgoing ports count.** From pc to server in our lab: r1 to r2 (10) + r2 to r4 (10) + r4 to its lan (10) = **30**. Over r3: 100 + 100 + 10 = 210. Why does the lan cost 10, although nobody set it? The cost is reference ÷ speed. FRR uses a reference of 100 Gbit/s, and virtual cables count as 10 Gbit/s. A Cisco router with its old reference (100 Mbit/s) would say 1.
@@ -339,6 +345,8 @@ Ten routers on **one** switch would be 45 pairs that all exchange everything. So
 - The highest **priority** wins (0 to 255, normal 1, **0 = never**). If equal, the highest router ID.
 - **The election is not repeated.** If a better router comes later, the old DR stays until it dies. So the result often depends on who was switched on first.
 - The DR writes a card for the network itself (**network LSA**).
+
+**After a change of the firewall:** if a firewall pair takes over, OSPF may have to find its neighbours again. On a broadcast network, the election of the DR alone takes up to 40 seconds. If only two devices share the cable, set both to **point-to-point**: then there is no election.
 
 If we set the line between r1 and r2 to `broadcast`, the neighbour is shown as `Full/DR`, and `show ip ospf interface to-r2` says:
 
@@ -385,6 +393,8 @@ R3(config-router)# redistribute static subnets
 
 `static` = the routes that I typed by hand. `subnets` = also networks that are smaller than the old classes; old versions leave them out without this word. The other routers then show `O E2 172.31.0.0/16 [110/20]`: **E2** = from outside, and **20** is the normal cost of such a route. (Not run by us.)
 
+**The default route is left out.** `redistribute static` does not take `0.0.0.0/0` along. For this one, there is an own command: `default-information originate`.
+
 ```mermaid
 flowchart TB
   subgraph a0["Area 0 (backbone)"]
@@ -413,7 +423,19 @@ flowchart TB
 
 **E2** (normal): the cost is always only the external one. **E1**: external cost plus the way to the ASBR. A **stub area** gets no type 5, but a default route. A **totally stubby** area also gets no type 3. For branches with one way out, that is enough. If two E2 routes have the same cost, the nearer ASBR wins.
 
+**Type 4 stays outside, too,** in all three special areas (stub, totally stubby, NSSA). Type 4 says "the way to the ASBR". Without type 5, nobody needs it.
+
 An **NSSA** (not-so-stubby area) is a stub area that has an own way to foreign routes, for example a branch with a small RIP network. The type 5 is forbidden there, so the ASBR writes type **7**, and the ABR translates it into type 5 for the others.
+
+**The commands,** below `router ospf 1` (typical form, not run by us):
+
+| Kind of area | Command | Where |
+| --- | --- | --- |
+| Stub | `area 9 stub` | On **every** router of the area |
+| Totally stubby | `area 9 stub no-summary` | Only on the ABR. The others have `area 9 stub` |
+| NSSA | `area 9 nssa` | On every router of the area |
+
+A router inside a stub area cannot bring in foreign routes. It complains with `%OSPF-4-ASBR_WITHOUT_VALID_AREA`. Then make the area an NSSA.
 
 **Summaries** are possible only at the borders, because all routers of an area need the same map:
 
@@ -424,6 +446,8 @@ An **NSSA** (not-so-stubby area) is a stub area that has an own way to foreign r
 
 **A filter in OSPF does not stop the map.** `distribute-list ... in` only keeps routes out of the router's **own table**. The card is still in the database, and the neighbours still get it. Real filtering is possible only at the border of an area (`area 1 filter-list`) or where foreign routes come in.
 
+**Hide one single network at the border:** `area 5 range 10.5.200.0 255.255.255.0 not-advertise` on the ABR. It then writes no type 3 card for it. For more networks: `area 5 filter-list prefix NAME out`.
+
 The router adds a route for the summary to `Null0` in its own table. So packets for missing parts do not run in a circle.
 
 **A summary can hide a fault.** The router announces 10.8.0.0/16 as long as at least **one** part is up. Now two routers announce the same summary, and one of them loses 10.8.5.0/24. Packets for this network still come to it and end in `Null0`. The cures: a cable between the two routers that carries the exact routes, or announce the exact route, too.
@@ -433,6 +457,8 @@ Order of trust inside OSPF: own area (O) before other area (O IA) before externa
 ### OSPF for IPv6
 
 OSPFv2 is for IPv4. **OSPFv3** is for IPv6 (and can also carry IPv4). The ideas are the same. Differences: neighbours use **link-local** addresses, groups are `ff02::5` and `ff02::6`, and the **router ID is still written like an IPv4 address**. In a network without IPv4, you must configure it, because there is nothing to choose from. FRR and Cisco: `ipv6 ospf6 area 0` or `ipv6 ospf 1 area 0` on the port. In the routing table, the next hops are link-local addresses too, together with the port.
+
+**One process for both** (typical form, not run by us): with `router ospfv3 1` and `ospfv3 1 ipv4 area 0` at the port, OSPFv3 also carries the IPv4 routes. Every line needs IPv6 for this, at least the link-local address, because the neighbours talk over it. The IPv4 packets of the users still travel as normal IPv4.
 
 **Same subnet? Only in OSPFv2.** OSPFv3 neighbours talk by link-local addresses, and the global prefix is not compared. So they become Full, even if one side has `2001:db8:1::/64` and the other `2001:db8:2::/64`. You find this mistake only when you look at the addresses. In OSPFv2 on Ethernet, the same mistake prevents the neighbourship.
 
@@ -447,6 +473,8 @@ The columns are the same as above, only in another order. (`Duration` is the tim
 ### Security
 
 A computer that speaks OSPF can draw false maps. So: passive ports for users, and **authentication** between routers: `ip ospf authentication message-digest` with `ip ospf message-digest-key 1 md5 PASSWORD` (or better a **key chain**: a list of numbered keys, each with an own time, so that you can change keys without an interruption). Both sides must have the same key number and password.
+
+**OSPFv3 has no password field.** It uses **IPsec**: `ipv6 ospf authentication ipsec spi ...`, or `encryption` instead of `authentication` to hide the content, too. Newer versions can also use a key chain (*authentication trailer*).
 
 **Authentication is not encryption.** Everybody on the cable can still read the routes. He only cannot send false ones.
 
@@ -475,19 +503,24 @@ R1(config-if)# ip ospf authentication key-chain OSPF-KEYS
 
 - **RIP** sends its whole table every 30 seconds: version 1 by broadcast, version 2 to the group 224.0.0.9. RIPv2 knows masks, RIPv1 does not. Its old problem is **count to infinity**: two routers tell each other a dead route again and again, each time one step longer. Against it: **split horizon** (do not tell a neighbour what you learned from him), **poisoned** routes with metric 16 ("infinite"), and the **hold-down timer** (180 seconds: do not believe worse news about a lost route).
   Another trap is **auto-summary**: at the border of an old class network, RIP tells only the whole class, such as 172.16.0.0/16. If parts of it lie on two sides, packets go the wrong way. So on Cisco always: `router rip`, `version 2`, `no auto-summary`, `network 172.16.0.0`, `passive-interface g0/0`.
+  - **`passive-interface` in RIP only stops the sending.** The router still **believes** what comes in there. So a false router can bring in false routes. Add authentication or a filter. In EIGRP and OSPF, no neighbour appears on such a port at all.
+  - **RIPng** is RIP for IPv6: also at most 15 steps, UDP **521**, group `ff02::9`.
   And the **version**: without the command `version`, Cisco sends version 1 but understands 1 and 2. With `version 2`, it sends and understands only 2. So one side can learn routes while the other learns nothing.
   - **The four clocks of RIP:** *update* 30 s (send the table), *invalid* 180 s (no news: the route is marked `possibly down`, metric 16), *hold-down* 180 s (believe no worse news in this time), *flush* 240 s (delete the route; counted from the last news).
 - **EIGRP** remembers a second-best way in advance (**feasible successor**) and changes immediately. The best way is the **successor**. The condition: the neighbour's own distance must be smaller than my best distance, because then the way cannot lead back over me. The algorithm is called **DUAL**.
   - **Neighbours need** the same AS number, the same K values (weights for the metric), the same subnet and authentication. The timers may differ.
+  - **The router ID must be unique here, too.** Foreign routes carry the ID of the router that brought them in. A router with the same ID thinks "this is mine" and throws them away.
   - **Hold time:** each router tells the neighbour how long to wait for it (on fast lines: hello 5 s, hold 15 s). So the values of two routers may differ. But the hello of a router must be shorter than its **own** hold time, otherwise the neighbour goes up and down.
   - `show ip eigrp topology`: `P` (**passive**) is good: the route is calm. `A` (**active**) means that the router is searching. `FD` is my best distance. In `(3072/2816)`, the first number is my distance over this neighbour, the second the neighbour's own.
   - `show ip eigrp neighbors`: `Hold` = seconds left, `Uptime` = since when, `SRTT` = usual time for an answer in ms, `RTO` = wait before a repeat, **`Q Cnt`** = packets that wait for a confirmation. `Q Cnt` must be 0. If it stays above 0 and SRTT is high, the line loses packets or works in only one direction.
   - **No feasible successor?** The route becomes active, and the router asks all neighbours (**queries**) and waits for every answer. If one never comes: **stuck in active**, and the neighbour is reset. Cure: branches as `eigrp stub`, and summaries.
   - **Summary:** on the interface, `ip summary-address eigrp 100 10.20.0.0 255.255.252.0`. It is sent only as long as at least one smaller route of this range exists.
+  - **The summary has a trap.** The router puts a route to `Null0` with the AD **5** into its own table. If you announce `0.0.0.0/0` as a summary, this route beats the real default route from OSPF (110), and the router throws the internet traffic away. Safer: bring the real default route into EIGRP by redistribution, or give the summary a worse distance than the real route.
   - **Stub:** `eigrp stub` below `router eigrp 100` is for small branches. The branch tells only its own networks and never passes on routes from one neighbour to the other, so no foreign traffic goes through it. The neighbours also do not ask it (no queries).
   - `variance 2` also uses ways that cost up to twice the best one, if they are feasible successors.
 - **IS-IS** thinks like OSPF: every router has the whole map and calculates the cheapest way. Its areas are called level 1 (inside) and level 2 (backbone). It does not need IP to talk, but runs directly on Ethernet, so the same instance carries IPv4 and IPv6. Large providers and data centres like it, because it is stable and simple to extend. In offices you hardly meet it.
 - **IGP** (interior gateway protocol) is the general word for protocols inside a company. BGP is an **EGP**, for between.
+- **Two companies become one, and both have OSPF?** Do not join the two areas 0. Let the routers at the border speak BGP with each other, with filters. So each side keeps its own map and its own faults.
 
 **A small EIGRP configuration** (typical form, not run by us):
 
@@ -501,6 +534,8 @@ R1# show ip eigrp neighbors
 ```
 
 `100` = the AS number, equal on all neighbours. `network` with a wildcard mask, as with OSPF. `passive-interface`: no neighbours on the port of the PCs. **`no auto-summary`**: old versions announce only `10.0.0.0/8` at the border of a class. If parts of it lie on two sides, a router in the middle sends half of the packets to the wrong side.
+
+**EIGRP for IPv6** (old form, not run by us): `ipv6 router eigrp 100`, and `ipv6 eigrp 100` at each port. There is no `network` command. If the router has no IPv4 address, type an `eigrp router-id`. And on many versions, the process needs `no shutdown`.
 
 In FRR, RIP looks like this. `R(n)` is a normal RIP route, `Metric 2` means two steps, and `Time` is how long it stays valid without news:
 
@@ -781,6 +816,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Mask instead of wildcard** in the `network` command.
 - **Redistribution in both directions** between two protocols, without filters. Loops. Two cures: give every redistributed route a **tag** and refuse this tag on the way back (`route-map`), or make the foreign routes less trusted than the original: `distance ospf external 130` is above RIP with 120. (You can change the distance of each protocol.)
 
+**From EIGRP to OSPF without an interruption:** let OSPF run **beside** EIGRP on all routers. EIGRP (AD 90) stays in the table, and OSPF (110) waits behind. Now check that all neighbours and all networks are in the OSPF database. Then remove EIGRP. The OSPF routes step forward.
+
 **The two cures as commands** (typical form, not run by us). With a tag, on **both** routers that connect OSPF and EIGRP:
 
 ```text
@@ -796,6 +833,8 @@ router ospf 1
 ```
 
 On the way into EIGRP, every route gets the mark 110. On the way back, a route with this mark is refused (`deny 10`), and all others may pass (`permit 20`). This protects **one** direction. For the other one, do the same with a second mark: `set tag 90` in `EIGRP-TO-OSPF permit 20`, and a `deny` line with `match tag 90` at the beginning of `OSPF-TO-EIGRP`.
+
+**In such a `route-map`, you can also change the cost:** `set metric 50`, and `set metric-type type-1` for an E1 route. With `match ip address prefix-list NAME`, this counts only for certain networks.
 
 The distance is changed in the same way for BGP: `distance bgp 120 200 200` below `router bgp` (external, internal, local). Do it at both sites, otherwise the ways there and back differ.
 

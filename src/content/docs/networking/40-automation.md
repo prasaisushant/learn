@@ -261,6 +261,24 @@ All of them can be read on the way. So **only over HTTPS**.
 
 **Codes:** 400 = your data are wrong, 401 = who are you, 403 = you may not, 404 = does not exist, 429 = too fast, 5xx = the server is at fault.
 
+**202 is a promise, not a result.** `202 Accepted` means: I have taken the job, but it is not finished. In the answer stands a **task number**. Ask with it again and again until it says finished or failed, and stop after a maximum time. Then check the result at the device.
+
+**"Too fast" or "server error": how do you repeat politely?** Wait 1 second, then 2, 4, 8, up to a maximum (**exponential backoff**). And add a random part (**jitter**). Otherwise 500 programs come back in the same second.
+
+**In Python,** with the library `requests`:
+
+```python
+for host in hosts:
+    try:
+        r = requests.get(f"https://{host}/api/status", timeout=5)
+        r.raise_for_status()
+        print(host, r.json())
+    except requests.exceptions.RequestException as e:
+        print(host, "failed:", e)
+```
+
+`timeout=5`: do not wait forever. `raise_for_status()`: turn an answer such as 404 or 500 into an error, before you read the content. `try` and `except`: one dead device does not stop the loop.
+
 **The quiet trap: pages.** You ask for all devices, get 100, and there are 340. No error! Many APIs give only one **page** per request (**pagination**). In the answer, there is often a field `next` with the address of the next page, or you ask with `?limit=100&offset=100`. Go on until nothing more comes, and compare the number with `count` in the answer.
 
 **Do not ask, let them call you: webhook.** **Polling** is the child on the back seat: "Are we there yet?" every minute. Most answers are empty, news comes late, and too many questions give error 429. A **webhook** turns it around. You give the other system a URL. When something happens, it sends an HTTPS POST to this URL at once. So your side must be reachable from there (allow HTTPS from this sender), and it must check that the message is genuine, for example by a signature.
@@ -290,6 +308,8 @@ routers:
 `routers` = a group. `ansible_host` = where Ansible connects to. `loopback` and `links` are our own variables. What is the same for all is in `group_vars/routers.yml`.
 
 **The same variable in three places: who wins?** The more exact one. `host_vars` (this one device) beats the group. The group beats `group_vars/all`. So write what is normal into `all`, and only the exceptions into the group or device.
+
+**Choose exactly which devices:** `access:!lab` = all of the group access except those in lab. `a:b` = both groups. `a:&b` = only devices that are in both. In the shell, put it into single quotes, because `!` and `&` have an own meaning there.
 
 How does Ansible find this file, and how does it log in? In the same folder lies `ansible.cfg`. Ansible reads it from the folder **in which you stand**:
 
@@ -367,6 +387,8 @@ exit
 | `changed_when: false` | This command only reads |
 | `when: not ansible_check_mode` | Skip it in the test run |
 
+**The same step for a list:** `loop:` runs a task once for each entry, and `{{ item }}` is the current one.
+
 **The check at the end is the best part.** The playbook does not say "I have sent it" but "it works".
 
 #### Ansible with Cisco devices
@@ -412,6 +434,8 @@ switches:
 ```
 
 `debug` prints a variable. `answer.stdout` is the list of outputs, one for each command (`stdout[0]` = the first), and `stdout_lines` is the same cut into lines. `lines`: these lines must be there; if they already are, nothing happens. `save_when: modified`: write to the startup configuration, but only after a change. (Not run by us.)
+
+**`changed` at every run, although nothing changes?** `ios_config` compares **text**. If you write `int g0/1` or `desc Printer`, it never finds these lines in the running configuration and sends them again each time. So write every command in full, exactly as `show running-config` prints it. Lines for an interface need the section: `parents: interface GigabitEthernet0/1`.
 
 **One command without a playbook** (ad hoc). Form: `ansible GROUP -m MODULE -a "ARGUMENTS"`:
 
@@ -547,8 +571,8 @@ o>n green
 The whole way of one change:
 
 1. The configuration is in **Git** (**source control**). Every change is a **commit**, on an own **branch**.
-2. **Pull request:** a colleague reads the difference. If two change the same line, there is a **conflict**: somebody must decide.
-3. **CI** checks automatically: is the YAML valid (`ansible-lint`)? `--check` against a test network?
+2. **Pull request:** a colleague reads the difference. If two change the same line, there is a **conflict**: somebody must decide. Git marks the place in the file: from `<<<<<<<` to `=======` stands your version, from there to `>>>>>>>` the other one. Keep the right lines, delete the three marks, then `git add` and `git commit`.
+3. **CI** checks automatically: is the YAML valid (`ansible-lint`)? `--check` against a test network? And the **content**: VLAN numbers between 1 and 4094, no address twice, no empty field? A file can be perfect YAML and still be nonsense.
 4. **Merge:** the program brings it to the devices, first to one (**canary**), then to 10 %, then to all (`serial: 1` or `serial: "10%"` in the playbook). These lines stand at the head of the play:
 
    ```yaml
@@ -563,6 +587,8 @@ The whole way of one change:
 
 **Passwords never into Git.** Use `ansible-vault`, a secret store, or variables of the pipeline.
 
+**`.gitignore`** is a file with a list of names that Git should not record, for example `vault-pass.txt` or `*.log`. But it does not remove what is already in the history. If a password was committed once, change the password.
+
 **With Ansible Vault,** the encrypted file may lie in Git. Ansible opens it at the start: `--ask-vault-pass` asks you, `--vault-password-file FILE` reads the password from a file. **This** password must never lie in the same repository. Otherwise the key hangs beside the door.
 
 ### Ansible or Terraform?
@@ -574,6 +600,8 @@ The whole way of one change:
 | Memory | None | **State file**: what have I created? |
 | Language | YAML | HCL |
 | Test run | `--check --diff` | `terraform plan` |
+
+**The network already exists, made by hand?** `terraform import` takes an existing thing into the state file. Then change the code until `terraform plan` says **no changes**. Only now is Terraform allowed to manage it.
 
 **Two people and one state file.** If each has his own copy, Terraform builds things twice, or deletes what the other has just built. So the state lies in **one** shared place (**remote backend**) with a **lock**: only one `apply` at a time. And encrypt it, because it contains passwords in clear text.
 
@@ -622,6 +650,18 @@ curl -X PATCH -u admin -H "Content-Type: application/yang-data+json" \
 
 **PATCH or PUT?** PATCH changes only what stands there. PUT **replaces** the whole interface. If you send name, type and description with PUT, but not the address, the IP address is gone.
 
+**Make a new interface** (typical form, not run by us): a PUT to the address of the thing that does not exist yet.
+
+```text
+curl -X PUT -u admin -H "Content-Type: application/yang-data+json" \
+  https://10.9.0.20/restconf/data/ietf-interfaces:interfaces/interface=Loopback20 \
+  -d '{"ietf-interfaces:interface": {"name": "Loopback20",
+       "type": "iana-if-type:softwareLoopback", "enabled": true,
+       "ietf-ip:ipv4": {"address": [{"ip": "10.255.20.1", "netmask": "255.255.255.255"}]}}}'
+```
+
+`201 Created` = it is new. `204` = it existed and was replaced. This changes only the **running** configuration, so save it afterwards.
+
 ### Ways of managing a network
 
 | | How | Good for |
@@ -644,6 +684,14 @@ Three kinds, and exams ask for the difference:
 | Output | A number, a class, an alarm | A text | A changed state, a ticket |
 | Example | "This load is unusual for a Tuesday." "The line is full in March." "This device is a camera." | Explains an output, writes a playbook, sums up 2000 log lines | "Find out why SW7 is slow": runs `show` commands, finds errors at port 12, opens a ticket |
 | Typical error | Has never seen this case | **Invents** commands that look right (hallucination) | Does the wrong thing, **quickly and everywhere** |
+
+**How does a machine learn? Two ways:**
+
+| | **Supervised** learning | **Unsupervised** learning |
+| --- | --- | --- |
+| It gets | Examples **with** the right answer: "this was a broken cable", "this was a loop" | Only the data, without answers |
+| It can | Give a new case one of these **names** | Find groups, and things that do **not fit** (anomalies) |
+| It cannot | Recognize something that was in no example | Tell you the cause |
 
 **The network changes, the model does not.** It learned what is normal half a year ago. Since then, 200 people have moved, and backups run at another time. So it reports false alarms and misses real ones. This is **model drift**. Train it again with new data, tell it which alarms were false, and check regularly how often it is right.
 
@@ -689,6 +737,8 @@ An **assistant** answers one question. An **agent** goes on by itself until the 
 The class decides much more than this: who may see the data, where they may be stored and sent, whether they must be encrypted, how long you keep them and how you destroy them.
 
 **And always check.** Language models invent commands that look right (**hallucination**). They do not know your network. So: read every line, try it in the lab, `--check`, a second person. **You** are responsible, not the tool.
+
+**Do not paste 200,000 lines of log.** A model reads only a limited amount at once (**context window**). What is too much is cut off, and thousands of harmless lines hide the one that matters. So prepare: only the time of the fault, equal clocks and names, repeated lines counted together, only the important levels. Remove secrets. And tell it the symptom, the plan of the network and the last changes.
 
 **Better than memory: let it look things up.** With **RAG** (retrieval-augmented generation), the AI first searches your own current documents, answers from them, and names the source. So it knows your network better. What stays: old documents, wrong reading, people who see answers from documents that they may not open, and **prompt injection** (a text in a document that gives the AI orders).
 

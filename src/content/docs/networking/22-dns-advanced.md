@@ -183,6 +183,16 @@ The first one is only a warning: an MX must not point to a CNAME. The second one
 
 You need at least two name servers. You change only the **primary**. The **secondary** copies.
 
+**How does the secondary look in BIND?** (Typical form.) The address is that of the primary. If the primary moves, you must change it here:
+
+```text
+zone "shop.example" {
+    type secondary;
+    primaries { 10.0.0.3; };
+    file "/var/cache/bind/shop.example";
+};
+```
+
 **The real primary can be hidden.** You edit the zone on a server that does **not** stand in the NS records. The world knows only the secondaries, for example those of a DNS provider. After a change, the hidden primary says "something is new" (NOTIFY), and they fetch it (AXFR, IXFR). Its port 53 is open only for them. So nobody attacks it, and it has no load.
 
 ```mermaid
@@ -222,6 +232,8 @@ It starts and ends with the SOA. From the client, the same command says `; Trans
 ### DNSSEC: signatures
 
 Classic DNS has no protection. An attacker who sends a wrong answer faster than the right server poisons the cache (**DNS cache poisoning**). The random id and the random source port make this difficult, but not impossible, and on the way, anybody can change an answer. How does an attacker do it from outside? He makes the resolver ask for a name, and at the same time floods it with false answers. The id has only 16 bits, 65,536 values: soon guessed. The random **source port** multiplies this by tens of thousands. So never fix the source port of a resolver in a firewall rule or NAT.
+
+**NAT can destroy this protection.** Some routers replace the random source ports by a simple row: 1024, 1025, 1026. Then guessing is easy again. Give the resolver an own public address, or a 1:1 NAT without changed ports.
 
 DNSSEC gives every group of records a **signature**. The owner signs with a **private** key. Everybody checks with the **public** key. (How such key pairs work comes in [TLS](/networking/27-tls/). Here the picture of the seal is enough: only one can make it, everybody can check it.)
 
@@ -358,6 +370,8 @@ Our lab signs by hand with `dnssec-signzone`, so that you can see the parts.
 | Can the network see that it is DNS? | Yes | Yes, by the port | **Hardly.** It looks like a web page | Yes, by the port |
 | Used by | | Android ("Private DNS"), systemd-resolved, resolvers | Browsers, Windows 11 | New |
 
+**Two settings on Android with a big difference.** *Automatic*: try it encrypted, and if that does not work, use normal DNS on port 53. That always works, but it can be read. A **fixed server name**: only TCP 853, and **no** way back. In a guest network that blocks this port, the phone then has no DNS at all, so "no internet".
+
 What a listener sees with classic DNS, and with DoT:
 
 ```console
@@ -396,7 +410,11 @@ Many companies have two worlds: `www.corp.example` for everybody, `wiki.corp.exa
 1. **Split horizon** (views): the same server gives different answers, depending on who asks. Inside, `www` is 10.1.0.80, outside, 203.0.113.80. Practical, but confusing when you search faults. Always say from where you asked.
 2. **Conditional forwarding**: the resolver sends the questions for one domain to a special server, everything else to the normal one.
 
+**Do not let two servers forward everything to each other.** Server A sends unknown names to B, and B sends them to A. The question runs in a circle, until it ends in `SERVFAIL` or a timeout, and both have a high load. To each other, forward only the **own** zones. All the rest goes out to the internet.
+
 **The classic fault of the split:** the internal domain has the same name as the public one, `example.com`. The internal server says "I am responsible for this zone", so it asks nobody outside. If `www` is missing in its list, the people in the office get "this name does not exist" for their own web page. Add `www` with the public address to the internal zone, too. Or give the inside a name of its own from the start, such as `ad.example.com`.
+
+**A certificate by DNS, and the tool does not find its own TXT record?** It asks the **internal** server, but the record stands in the public zone. Tell the tool to check at a public resolver, or let the internal server forward `_acme-challenge` to the public ones.
 
 You need the second one with a **VPN**. You work at home, with your DNS server at home. Only `corp.example` should be asked through the tunnel. With systemd-resolved, these are two commands. Here, `wg0` is the interface of the VPN:
 
@@ -439,6 +457,8 @@ forward-zone:
 ```
 
 `access-control`: only my own network may ask, so it is no open resolver. `forward-zone`: conditional forwarding for one domain. For everything else, unbound goes the way from the root itself and checks DNSSEC. For internal zones without signatures, you also need `domain-insecure: "corp.example"`.
+
+**DNS rebinding** is an attack through the browser. A foreign page has a name with a very short TTL. A moment later, the name points to a **private** address, such as your router. For the browser it is still the same page, so its script may talk to the router. The cures: the resolver throws away private addresses in answers from outside (unbound: `private-address: 10.0.0.0/8` and so on). And each device in the own network needs a password.
 
 **An internal zone below a signed public one:** `corp.example.com` exists only inside and is not signed. But `example.com` proves with signatures that `corp` does not exist. So the resolver says **bogus**. Tell unbound to make an exception: `domain-insecure: "corp.example.com"` (a **negative trust anchor**). Or enter the zone really in the public one.
 
@@ -642,6 +662,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Private zones** in clouds are split DNS: they answer only inside the connected networks. From your own data centre, you need forwarding (Route 53 Resolver endpoints).
 - **Kubernetes:** CoreDNS forwards company domains with an own block in its configuration. Cluster names must not be asked outside.
 - **external-dns** and Terraform write the records. So the source is Git, not a web page.
+
+**The two directions have names,** at AWS for example: an **inbound endpoint** takes questions from your data centre to the cloud. An **outbound endpoint**, with a rule, sends questions of the cloud to your company DNS.
 
 ## Oral questions
 

@@ -169,12 +169,22 @@ Glass fibre | 100 | 1000 Mbit/s and more | green
 | **WISP** | Radio from a local tower | 10 to 1000 | Antenna on the roof | A provider for villages. Needs a free line of sight |
 | **Leased line** | Fibre or copper | Any, guaranteed | Router of the provider | For companies: expensive, with a contract about repair times (**SLA**) |
 
+**How far does the glass go?** The provider's papers use these names:
+
+| Name | The fibre ends | The rest of the way |
+| --- | --- | --- |
+| **FTTH** (home) | In your flat | Nothing. All glass |
+| **FTTB** (building) | In the cellar | The cables of the house |
+| **FTTC** (curb) | In the grey box in the street | The old telephone copper, with VDSL |
+
 **One fibre for the whole street: PON** (passive optical network). The provider does not lay one fibre to each house. One device at the provider, the **OLT** (optical line terminal), sends light into one fibre, and a small glass part without power, the **splitter**, divides it to up to 32 or 64 houses. Two consequences:
 
 - *Down*, all houses get the same light, and each ONT takes only what is addressed to it (it is encrypted).
 - *Up*, all houses share one colour, so each may speak only in its own **time slot**. One broken ONT that speaks all the time disturbs all neighbours.
 
 **No power, no telephone.** With fibre, the phone at home needs the ONT and the router, and both need a socket. In a power cut, even an emergency call does not work. A small battery (**UPS**) keeps both alive. The second way is a mobile phone.
+
+Your battery is only half of the way. The box of the provider in the street needs power, too. If that one is dark, the internet is gone in spite of your UPS.
 
 **Internet by TV cable that drops out:** each TV splitter in the flat divides the signal. A two-way splitter takes about 3.5 dB, so more than half. And a loose **F connector** (the screw plug) lets noise in. Connect the modem to the first socket or the first splitter, remove splitters that nobody needs, tighten the plugs, and look at the signal page of the modem.
 
@@ -195,10 +205,14 @@ Glass fibre | 100 | 1000 Mbit/s and more | green
 
 **New router, and no address from the provider?** Some modems and providers remember the MAC address of the **first** router and refuse others. Three ways: switch the modem off for a few minutes and on again, let the provider register the new router, or type the old MAC address into the new router (**MAC cloning**).
 
+**The status page of the router shows `0.0.0.0` as WAN address?** Then it got **no** address from the provider. Look at the cable to the modem, the modem itself and the connection type.
+
 Often both are in one box. If you put your **own** router behind the box of the provider, there are two routers, and both do address translation: **double NAT**. Web pages work, but port forwarding, some games and VPNs do not. Two ways out:
 
 - Switch the provider's box to **bridge mode**. Then it is only a modem, and your router gets the public address.
 - Or use your own box only as an **access point**, and switch off its DHCP server. Then there is one router.
+
+**With two routers, use two different networks.** If your router gets 192.168.1.50 on the WAN side and also uses 192.168.1.0/24 for your own devices, it cannot decide which side is meant. Change your LAN, for example to 192.168.50.0/24.
 
 How do you find a double NAT? Look at the outside address (**WAN**) of your own router. If it is private (`192.168.x.x`, `10.x.x.x`), there is another router in front. If it begins with `100.64` to `100.127`, the provider shares one public address between customers (**CGNAT**). Then nobody can reach you from outside, whatever you configure.
 
@@ -246,7 +260,7 @@ Do these steps in this order, before anybody uses the network:
 3. **Update the firmware,** and switch on automatic updates. A router without updates for years belongs in the bin.
 4. **Choose the inner network.** If you use a VPN to a company, do not take 192.168.0.0/24 or 192.168.1.0/24, because the company may use the same one.
 5. **DHCP:** a range for guests and laptops, for example .100 to .199. Give printers, cameras and storage a **reservation**, so that they always have the same address.
-6. **Wi-Fi:** an own name, WPA3 or WPA2 with AES, a long password. Switch off WPS.
+6. **Wi-Fi:** an own name (the one from the factory often tells the maker, and so the known holes and default passwords; and put no family name or flat number into the new one), WPA3 or WPA2 with AES, a long password. Switch off WPS.
 7. **A guest network** with an own name. It may go only to the internet.
 8. **Smart devices** (lamps, cameras, TV) go into the guest network or an own one. They get updates rarely and are broken into first.
 9. **Switch off what you do not need:** administration from the internet, UPnP, Telnet.
@@ -321,6 +335,10 @@ Checklist when it does not work: Does the inner device have a fixed address or a
 | **UTM** (unified threat management) | Firewall, virus scan, web filter and VPN in one box, for small companies | |
 
 **Print jobs hang in the queue of a Windows print server?** Restart the service **Print Spooler** and empty the queue. A PC that prints **directly** to the IP address of the printer does not need the server, but then drivers, rights and queues are no longer managed in one place.
+
+**The printer prints pages full of strange characters?** First print the **test page of the printer itself**, from its own menu. If this page is good, the printer is fine, and the PC speaks the wrong language to it. The two common languages are **PCL** and **PostScript**. Install the right driver for exactly this model.
+
+**A branch without a print server:** normally each job would travel to headquarters and back. With **branch office direct printing**, the central server gives only the driver and the settings, and the PC sends the job directly to the printer beside it.
 
 **IoT** means things with a network connection that are no computers: thermostats, locks, cameras. In factories, one speaks of **ICS** or **SCADA**: systems that control machines, pumps and power stations. They are often 20 years old and cannot be updated. So they get their own network, separated by a firewall.
 

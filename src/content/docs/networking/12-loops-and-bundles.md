@@ -192,9 +192,10 @@ Three questions, always in this order:
 | 100 Mbit/s | 19 | 200 000 |
 | 1 Gbit/s | 4 | 20 000 |
 | 10 Gbit/s | 2 | 2000 |
-| 100 Gbit/s | - | 200 |
+| 40 Gbit/s | 1 | 500 |
+| 100 Gbit/s | 1 | 200 |
 
-A bundle gets an own cost from the sum: 2 × 1 Gbit/s costs 3 in the short table. The short table cannot tell the very fast speeds apart (100 Gbit/s and more). So use the **same** method on all switches, best the long one: `spanning-tree pathcost method long`.
+A bundle gets an own cost from the sum: 2 × 1 Gbit/s costs 3 in the short table. The short table cannot tell the fast speeds apart: everything clearly above 10 Gbit/s costs 1, so 40 and 100 Gbit/s look equal. So use the **same** method on all switches, best the long one: `spanning-tree pathcost method long`.
 
 Costs are added on the way, once for each port on which the message **comes in**.
 
@@ -267,6 +268,8 @@ With classic STP, a port goes through these states:
 
 So a new cable needs **30 seconds**, and after a fault up to 50 (20 max age + 30). In the lab, with short times, the change took 8.5 seconds.
 
+**Why at most 7 switches in a row?** The normal times (hello 2, max age 20, forward delay 15 seconds) are calculated for a network in which a message passes at most **7 switches**. In a longer chain, the news can be too old at the far end, and the tree becomes unstable.
+
 **RSTP** (Rapid STP, 802.1w, today part of 802.1D and 802.1Q) does it in less than a second mostly. The neighbours agree directly with each other ("proposal", "agreement") instead of waiting.
 
 How can this be safe? The switch above says "I would like to forward" (**proposal**). The switch below first blocks its other ports to switches, so no loop is possible, and says "go ahead" (**agreement**). The cable works at once. Then the same happens one step further down. This needs a **point-to-point** cable (full duplex). On a half duplex line (`Shr`, shared), RSTP must wait as in the old times.
@@ -305,6 +308,8 @@ With one tree per VLAN, the number of the VLAN is part of the priority (**extend
 | **BPDU filter** | Almost never | Does not send or read BPDUs. This switches the protection off. Dangerous |
 | **Storm control** | Everywhere | Limits broadcasts to a percentage. The last safety net |
 
+**A cheap switch without management** sends no BPDUs of its own. Then BPDU guard acts only if the BPDU of **your** switch comes back through the loop. Some cheap switches throw it away. So storm control is the second net below.
+
 **A PC can be a switch, too.** On Windows, "Bridge connections" joins cable and Wi-Fi into a small switch. If both lead to the same VLAN, that is a loop. The PC also sends or passes on BPDUs, so BPDU guard closes the port. The cure: delete the bridge on the PC.
 
 **What do you see, and how does the port come back?**
@@ -335,6 +340,8 @@ Names for the same thing: **EtherChannel**, **port channel** (Cisco), **LAG** (l
 
 The protocol for it is **LACP** (802.3ad, now 802.1AX). Both sides tell each other "I am the same device, this cable belongs to the bundle". If a cable is wrongly connected, it does not join. (Cisco also has the old **PAgP**. **Static**, without a protocol, is risky: nobody notices a mistake, and you may get a loop.) A Cisco switch can notice one form of this mistake: `spanning-tree etherchannel guard misconfig` switches the ports off (`err-disabled`) if this side has a bundle and the other single ports.
 
+**LACP works only with the direct neighbour.** Its frames go to the address `01:80:c2:00:00:02`, and switches do not pass on this address. So you cannot build a bundle through a normal switch in the middle.
+
 **How does a Cisco switch notice a half bundle?** You typed `mode on` here, but the neighbour still has two single ports. Then spanning tree messages arrive in one bundle from two different port numbers of the neighbour. **EtherChannel guard** sees this and closes the ports. Without this guard, the neighbour sends each broadcast back over the second cable: a loop, and addresses that jump.
 
 **One connection does not get faster.** Frames of one connection must arrive in order. So the switch calculates a number (**hash**) from the addresses and ports, and each connection always takes the same cable. Two cables of 1 Gbit/s are like a road with two lanes: more cars per hour, but no car is faster.
@@ -357,6 +364,8 @@ With 3, 5, 6 or 7 cables, some always get more than others.
 
 **How many cables?** With LACP, up to **8** are active. Up to 8 more can wait as a reserve (**hot standby**, `H`). The switch with the lower *system priority* decides which ones: those with the lowest *port priority*, then the lowest number.
 
+**Fewer than 8, and still a reserve?** `lacp max-bundle 2` at the port channel allows only 2 active cables. The others wait (`H`).
+
 **If one of two cables fails,** the bundle stays up with half of the speed. That is good, but watch it: the rest may be overloaded, and OSPF may change its cost and send traffic another way.
 
 **Better no bundle than half a bundle?** Sometimes there is a second way with full speed. Then `port-channel min-links 2` on the port channel says: with fewer than 2 working cables, switch the **whole** bundle off. Spanning tree or routing then takes the other way.
@@ -371,6 +380,8 @@ sudo ip -n sw3 link set lag1 up
 ```
 
 `mode 802.3ad` is LACP. `miimon 100`: look every 100 ms whether the cable is alive. `lacp_rate fast`: LACP messages every second. `xmit_hash_policy`: the hash from the table above. A card must be **down** when it joins. `sudo ip -n sw3 -br link` then shows the word `SLAVE` in the list of a card that belongs to a bundle.
+
+**Why not simply two cards with two addresses in the same network?** This does not share the load. Linux chooses the outgoing card by the **destination**, not by the address that the client used. So use one bond with one address.
 
 The server in the lab has two cards in a bundle:
 
@@ -470,6 +481,7 @@ Modes of the Linux bonding driver:
 | --- | --- | --- |
 | Works like | **One** switch with one configuration and one address | **Two** independent switches |
 | Update | Often all at once | One after the other |
+| Control plane (the thinking part) | **One.** The active switch does spanning tree, routing and management for all | **Two.** Each thinks for itself, and they compare their tables over the peer link |
 | A software fault | Can hit all | Hits one |
 
 **A spare switch for the stack** needs the same software version. `V-Mismatch` in `show switch` means: it has another one. Let the active switch update it, then restart it. Before you add it, compare model and licence, and set its number and priority. The configuration of the ports stays in the active switch, under this number.
@@ -496,6 +508,8 @@ SW1(config-if)# spanning-tree guard loop
 ```
 
 `interface range g0/1 - 20` configures ports 1 to 20 at once. The prompt becomes `config-if-range`.
+
+**From PVST+ to Rapid PVST+ in a running network:** one switch after the other, in a maintenance window, the root first. The command restarts spanning tree on this switch, so the traffic stops for a short time. **Before:** check who is root, and set PortFast on the ports of the PCs. **After:** `show spanning-tree` must say `protocol rstp`, and no port may show `Peer(STP)` any more, because this neighbour still speaks the old form.
 
 `root primary` sets the priority to 24576 (or lower, if necessary), `root secondary` to 28672. For all edge ports at once: `spanning-tree portfast default` and `spanning-tree portfast bpduguard default`. On a trunk to a server: `spanning-tree portfast trunk`. (Plain `spanning-tree portfast` has no effect on a trunk.) Root guard and loop guard: `spanning-tree guard root`, `spanning-tree guard loop` at the interface.
 
@@ -581,6 +595,10 @@ Group  Port-channel  Protocol    Ports
 **A server that starts over the network** does not speak LACP yet, and many switches then suspend the port (`s`). `no port-channel standalone-disable` at the port channel lets the port work alone until LACP begins. Other makers call this *LACP fallback*.
 
 `port-channel load-balance src-dst-ip` sets the hash, `show etherchannel load-balance` shows it.
+
+**With ports in the calculation:** `port-channel load-balance src-dst-port`, on other models `src-dst-mixed-ip-port`. `?` shows what your model knows.
+
+**Which cable does this connection take?** `test etherchannel load-balance interface port-channel 1 ip 10.1.1.5 10.1.2.9` calculates it for one pair of addresses. So if only one user has trouble, you know which cable to look at: read its error counters, and switch it off for a test.
 
 ## Worked example
 

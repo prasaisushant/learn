@@ -31,6 +31,8 @@ phone | TCP: the phone call | First greet, then speak, ask again if something wa
 
 Neither of them is "better". You choose the one that fits.
 
+**Why not TCP for a call?** TCP delivers everything in order. If one packet is lost, all later ones must **wait** until the repeat comes, and the voice stands still. With UDP, a gap of 20 milliseconds simply stays a gap, and the phone hides it: it repeats the last sound for a moment.
+
 ### TCP begins with a greeting
 
 You do not start to talk before the other one has picked up the phone. TCP does the same, with three short messages:
@@ -235,6 +237,8 @@ Why three, and not two? Both sides must say their number, and both must hear tha
 
 Why do they not start at 0? The first number (**ISN**, initial sequence number) is hard to guess on purpose. Otherwise a stranger could send packets into your connection.
 
+There is a second reason. A late packet of an **older** connection between the same two addresses and ports may still be on its way. With the same start number, it would look like a part of the new one.
+
 From the third packet on, tcpdump shows **relative** numbers, starting at 1, because they are easier to read. With `-S` you see the real ones.
 
 The **options** in the first two packets:
@@ -284,7 +288,7 @@ TcpExtTCPLossProbes             1                  0.0
 
 How does TCP notice a loss? There are two ways:
 
-1. **By time.** No ACK within the **RTO** (retransmission timeout). It is calculated from the measured round trip, at least 200 ms on Linux. If the repeat is also lost, it waits double: 0.4 s, 0.8 s, 1.6 s... This is **exponential backoff**. It is slow.
+1. **By time.** No ACK within the **RTO** (retransmission timeout). It is calculated from the measured round trip, at least 200 ms on Linux. If the repeat is also lost, it waits double: 0.4 s, 0.8 s, 1.6 s... This is **exponential backoff**. It is slow. (Sometimes the repeat was not needed, because the ACK was only late. The receiver says so with a **duplicate SACK**, and the sender can become fast again.)
 2. **By gaps.** Packets 1, 2, 4, 5, 6 arrive. For each of 4, 5, 6 the receiver says again "I am waiting for 3" (**duplicate ACK**). With **SACK**, it adds "but I have 4 to 6 already". After three duplicates, the sender repeats only number 3, at once. This is **fast retransmit**.
 
 TCP does more with this machine:
@@ -296,6 +300,8 @@ TCP does more with this machine:
 - **Congestion control:** the sender also protects the **network**. It starts slowly and becomes faster until packets get lost. The page [How fast is TCP?](/networking/19-tcp-performance/) is only about this. It comes a little later.
 
 One important property: TCP is a **stream of bytes**, not of messages. If a program sends "hello" and "world", the other one may get "hellowor" and then "ld". The program itself must know where a message ends, for example by a line end or a length.
+
+**What does an ACK really promise?** Only that the data has arrived in the **operating system** of the other side. It does not say that the program has read it, and not that it is stored on a disk. So an important program sends its **own** confirmation after saving. And each order needs a number, so that a repeat is not carried out twice.
 
 ### The end
 
@@ -326,6 +332,8 @@ If one side has closed and the other still sends, the connection is **half close
 - when a packet arrives for a connection that the computer does not know, for example after a restart
 - when a program breaks off, or a firewall rejects (`Connection reset by peer`)
   - Who really sent it? Compare the TTL with the other packets of the server. If the TTL of the RST is different, a device **in between** sent it, for example a firewall.
+
+**The handshake works, and then the server sends a FIN at once?** Then the network and the port are fine. The **program** closed the connection: a list of allowed addresses, a limit of sessions, or a crash. Read its log.
 
 ### The states
 
@@ -363,6 +371,8 @@ tcp   LISTEN 0      5                  *:80              *:*    users:(("python3
 | Local Address:Port | **On which address it listens.** `0.0.0.0` or `*`: on all. `127.0.0.1`: **only for this computer itself** |
 | Peer Address:Port | The other side. `*`: anybody |
 | Process | Program, process number, number of the open file |
+
+**`[::]:22` alone, and IPv4 works, too?** Yes. On Linux, a program that listens on all IPv6 addresses normally also takes IPv4 connections (unless the program or the setting `net.ipv6.bindv6only` forbids it).
 
 If Recv-Q stays high, your program does not read: it is too slow or hangs. If Send-Q stays high, the other side or the line is too slow.
 

@@ -194,6 +194,8 @@ Certificate:
 | `critical` | Who does not understand this field must refuse |
 | Signature Value | The stamp |
 
+**A CA only for certain names:** with **Name Constraints** in its certificate, a CA may sign only names below `asia.corp.example`, for example. The client checks this. Without it, each CA below the root can sign **every** name.
+
 Short questions: `openssl x509 -in FILE -noout -subject -issuer -dates -ext subjectAltName`.
 
 A **wildcard** `*.shop.example` is valid for `www.shop.example`, but **not** for `shop.example` and **not** for `a.b.shop.example`. Practical, but one stolen key opens all.
@@ -216,6 +218,8 @@ How much was checked? **DV** (domain validated): only that you control the domai
 | `fullchain.pem` | Certificate **plus** intermediate |
 | `.der` | The same as binary data |
 | `.p12`, `.pfx` | Everything in one file with a password. Windows, Java |
+
+**Make such a file yourself:** `openssl pkcs12 -export -inkey app.key -in app.crt -certfile chain.crt -out app.pfx`. It asks for a password, which protects the private key inside.
 
 Several certificates can stand one after the other in a PEM file. First the one of the server, then the intermediate.
 
@@ -268,6 +272,8 @@ openssl x509 -req -in www.csr -CA inter.pem -CAkey inter.key -days 90 -extfile w
 - `req -new`: the application. It contains the public key and is signed with the private one. **The private key never leaves the server.**
 - `x509 -req`: sign an application. `-CA`, `-CAkey` with what. `-extfile`: a text file with the fields, for example `subjectAltName=DNS:www.shop.example`. `keyCertSign`: this key may sign certificates, `cRLSign`: and lists of locked ones. `serverAuth`: for web servers, shown as `TLS Web Server Authentication` (`clientAuth` for users).
 
+**Why not a public CA for them?** It issues certificates only for names in the public DNS, and only if you prove that the name is yours. For `erp01.corp.local` or only `erp01`, nobody can prove this, so all public CAs refuse. The other way out: use names below a domain that you really own (`erp01.corp.example.com`). With a check by DNS, the server itself need not be reachable from the internet.
+
 **Key and application in one command**, as many guides show it:
 
 ```bash
@@ -285,6 +291,16 @@ sudo update-ca-certificates
 
 (The ending must be `.crt`.) On Windows: group policy. Firefox and Java have their own lists.
 
+**Where do certificates lie in Windows?** `certlm.msc` opens those of the **computer**, `certmgr.msc` those of the **user**. The right drawer counts:
+
+| Certificate | Folder |
+| --- | --- |
+| Root CA | *Trusted Root Certification Authorities* |
+| Issuing CA (intermediate) | *Intermediate Certification Authorities* |
+| Your own, with private key | *Personal* |
+
+A root in the wrong folder has no effect, and the warning stays.
+
 **"In the browser it works, but not in the program."** Many programs have a list of their own and do not look at that of the system. Java: `keytool -importcert -cacerts -file root.pem -alias company` puts your root into its list `cacerts`. Python with the library requests: `REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt` before the start. This is the list of Ubuntu, with your root in it after `update-ca-certificates`. The file **replaces** the own list of Python. So do not name only `root.pem`, otherwise all public pages fail. Containers bring their own list, too, so the root must go **into the image**.
 
 **Whoever has the root key can pretend to be every page in the world for these computers.** So: root key offline, the intermediate for daily work. Better than own scripts: `step-ca`, HashiCorp Vault, or the service of your cloud.
@@ -294,6 +310,12 @@ sudo update-ca-certificates
 **Every link must be valid today.** A server certificate that is valid longer than its CA dies together with the CA. So renew the CA early, and never sign beyond its end.
 
 **In a company:** how does a certificate come to 2000 laptops? In a Windows domain, by group policy (*auto-enrolment* with AD CS, Active Directory Certificate Services, the CA of Windows). For phones and laptops everywhere, by the management system (**MDM**, mobile device management, for example Intune) with **SCEP** (Simple Certificate Enrollment Protocol) or its newer successor **EST** (Enrollment over Secure Transport): with both, a device asks the CA for its certificate by itself. For servers, with ACME. In all cases, the private key is made **on the device** and never leaves it. The key of the CA itself lies in an **HSM** (hardware security module), a box from which nobody can copy a key.
+
+**The key works inside the box.** In an HSM or a smart card, the key **signs** inside, and only the result comes out. So a copy of the disk is worthless for a thief.
+
+**How does the CA know that a new device is real?** With SCEP and EST, the first request needs a proof: a password that is valid only once, a certificate that the maker built in, or an administrator who agrees. For a renewal, the device shows its old certificate, and it runs by itself. The device checks the CA, too, by its fingerprint.
+
+**Two pairs of keys for one person.** The company may keep a copy of the key for **decrypting** (**key escrow**), so that old mails stay readable when somebody leaves. But nobody may copy the key for **signing**. Otherwise a signature no longer proves who signed (**non-repudiation**).
 
 ### ACME: certificates without humans
 
@@ -422,6 +444,8 @@ hello CN=anna
 ```
 
 (Shortened.) The server knows the name from the certificate and did not need a password. **But a valid card is not yet a permission.** The application must still decide what "anna" may do.
+
+**And with a load balancer in front?** If it ends the TLS, the server behind it never sees the certificate of Anna. Two ways: the balancer passes TLS through without opening it. Or it checks the certificate itself and writes the name into a header. Then it must **delete** such a header if it comes from outside, and the application must believe it only from the balancer.
 
 ### Lock a certificate: revocation
 
@@ -676,6 +700,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Read a CSR | `openssl req -in F -noout -text` |
 | Test the renewal | `certbot renew --dry-run` |
 | With a client certificate | `curl --cert C --key K URL` |
+
+**nginx does not start and says `key values mismatch`?** Certificate and private key are not a pair. Mostly, somebody made a new key, but the old file is still in the configuration. Or the wrong certificate stands **first** in the chain file.
 
 ## Primary sources
 

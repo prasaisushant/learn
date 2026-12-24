@@ -153,6 +153,8 @@ flowchart LR
 
 Each VLAN is an **own broadcast domain**. A switch with VLANs keeps the MAC table separately for each VLAN. A broadcast in VLAN 10 leaves only through ports with VLAN 10.
 
+**One wrong patch cable joins two VLANs.** Somebody connects a port of VLAN 10 with a port of VLAN 20. Both send frames **without a tag**. So the two become one broadcast domain, and a PC suddenly gets an address from the wrong network. **BPDU guard** at the ports for users closes such a port ([Loops](/networking/12-loops-and-bundles/)).
+
 | One VLAN more means | |
 | --- | --- |
 | One IP network more | Rule: **one VLAN = one subnet**. For example VLAN 10 = 10.0.10.0/24 |
@@ -313,6 +315,15 @@ sudo ip -n sw1 addr add 10.0.10.2/24 dev vlan10
 ```
 
 The second line is easily forgotten. The bridge itself must be a member of the VLAN. `self` means "the bridge, not one of its ports".
+
+**Stick or layer 3 switch?**
+
+| | Router on a stick | Layer 3 switch |
+| --- | --- | --- |
+| Price | Low: one router port and a simple switch | Higher |
+| Speed | All traffic between VLANs shares one cable | In hardware, as fast as the ports |
+| If it fails | One router, one cable: all VLANs are separated | Two switches can protect each other |
+| Fits | A small office with little traffic between VLANs | Many VLANs, much traffic |
 
 ### Which port for which device
 

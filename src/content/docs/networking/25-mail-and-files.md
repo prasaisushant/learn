@@ -189,6 +189,8 @@ The first digit of the answer:
 
 **The second number** says exactly why: `550 5.1.1`. The first digit is again 2, 4 or 5. Then the subject: **x.1** = the address (`5.1.1` = this user does not exist), **x.2** = the mailbox (`4.2.2` = full), **x.7** = security or a rule (`5.7.1` = forbidden, `5.7.26` = sender not proven). `2.0.0` and `2.1.0` simply mean: fine. So with a returned mail, look for this number first.
 
+**Nothing goes out, but web pages work?** Look at the mail program first. "Working offline" at the bottom, or a full *Outbox*, means that somebody switched the program to offline. In Outlook: *Send/Receive*, *Work Offline*, once more.
+
 **Greylisting:** the server refuses an unknown sender the first time with 4xx, on purpose. A real mail server comes back after some minutes, and then it is accepted. Many spam programs never come back. The disadvantage: the first mail from a new partner is late.
 
 Two rejections from the lab:
@@ -212,6 +214,17 @@ The second one is important. "I take mail for shop.example, but I do not carry l
 | **465** | The same, encrypted from the first byte | "SMTPS" |
 
 **The weak point of STARTTLS:** it starts readable. An attacker on the way can delete the server's offer "I can encrypt". A program with the setting "encrypt **if possible**" then sends everything readable, password included. So set "encryption **required**", or use the ports that are encrypted from the start (465, 993). Between mail servers, **MTA-STS** and **DANE** say: "to me only with TLS".
+
+**How does MTA-STS work?** A TXT record at `_mta-sts.shop.example` says "I have a rule". The rule itself lies on a web page: `https://mta-sts.shop.example/.well-known/mta-sts.txt`. With `mode: enforce`, the sender delivers only over TLS with a valid certificate, otherwise not at all.
+
+**TLS protects only each part of the way.** On every mail server in between, the mail lies readable. If **only the receiver** may read it, the mail itself must be encrypted, from end to end:
+
+| | How do you get the key of the other person? | Used in |
+| --- | --- | --- |
+| **S/MIME** | A certificate from a CA | Companies, Outlook |
+| **PGP** (OpenPGP) | You exchange public keys directly | Private persons, open source |
+
+In both, you encrypt with the **public** key of the receiver, and only their **private** key opens the mail. So you need their key before the first mail. The subject and the addresses stay readable. Both can also **sign**: then the receiver sees that the mail is really from you.
 
 (Some exam lists of CompTIA write "SMTPS 587".)
 
@@ -274,6 +287,8 @@ $ dig +short TXT shop.example
 
 **DKIM:** the sending server signs text and header lines with a private key, and writes the signature into the header. The public key is in DNS under a name like `selector1._domainkey.shop.example`. It survives forwarding. But the signature may be from **another** domain than the one the user sees.
 
+**The record itself:** `selector1._domainkey.shop.example` has the text `v=DKIM1; k=rsa; p=...`, and behind `p=` stands the public key. The receiver finds the name in the header of the mail: `s=selector1; d=shop.example`. If the check says `no key for signature`, this record is missing.
+
 **DMARC** connects both with the visible sender (**alignment**):
 
 ```console
@@ -281,11 +296,13 @@ $ dig +short TXT _dmarc.shop.example
 "v=DMARC1; p=reject; rua=mailto:dmarc@shop.example"
 ```
 
-`p=` is the rule: `none` only watch, `quarantine` into the spam folder, `reject` refuse. `rua=` where to send the daily reports. A mail passes if SPF **or** DKIM is good **and** the domain is the same as in the visible `From`.
+`p=` is the rule: `none` only watch, `quarantine` into the spam folder, `reject` refuse. `rua=` where to send the daily reports. A mail passes if SPF **or** DKIM is good **and** the domain fits the one in the visible `From`. What does "fits" mean? Normally, the same main domain is enough: `mail.shop.example` fits `shop.example` (**relaxed**). With `aspf=s` (for SPF) and `adkim=s` (for DKIM), it must be exactly the same name (**strict**).
 
 `t=y` means **test mode**: the receiver should apply one step less than the rule says (`reject` becomes `quarantine`, `quarantine` becomes `none`). Good for a careful start. Without it, or with `t=n`, the rule counts fully. Older records have `pct=20` instead ("only for 20 % of the bad mails"). The new DMARC standard, RFC 9989, has removed it.
 
 **What they do not protect against:** a mail from `anna@sh0p.example` (with a zero) passes all three, because the attacker really owns this domain. So does a mail from a **hacked real mailbox**. The typical fraud: "I am the boss, please pay this today", or "our bank account has changed" (**business email compromise**, BEC). The protection is a rule for people: check new bank accounts by telephone, with the number that you already know.
+
+**After a break-in into a mailbox, a new password is not enough.** Attackers leave something behind: a **rule** that hides or deletes answers, or that **forwards** every mail to them. An own second factor. Another person with access to the mailbox. Look for all of these, delete them, and end all open sessions ([Attacks on the local network](/networking/31-local-attacks/)).
 
 Such look-alike names have an own word: **typosquatting** (`sh0p`, `shopp`, `shop-support`). What helps: buy the nearest variants yourself, watch new names and new certificates that look like yours, and mark mail from outside with a clear line at the top.
 
@@ -379,6 +396,10 @@ configuration of switch 7
 | **SCP** | TCP 22 | Yes | Copy over SSH, simpler than SFTP |
 | **TFTP** | **UDP 69** | No | No login at all, no list, only get and put |
 
+**Copy with SSH, in practice:** `scp report.pdf anna@srv1:/home/anna/` copies one file. If the server uses another port, scp wants a **capital** `-P 2222`, but ssh a small `-p 2222`.
+
+**Only what has changed:** `rsync -avz --delete /data/ anna@srv2:/data/`. `-a` keeps rights and times, `-v` shows the names, `-z` compresses on the way. **`--delete` removes** files at the target that no longer exist at the source. So try it with `--dry-run` first: it only shows what would happen.
+
 SFTP and FTPS are easily mixed up. **S in front: SSH. S at the end: SSL/TLS.**
 
 **TFTP** (Trivial FTP) is so small that it fits into the start program of a switch, a phone or a network card. It is used to load operating systems and configurations:
@@ -392,6 +413,8 @@ IP 10.5.0.10.57505 > 10.5.0.21.34150: UDP, length 4
 ```
 
 RRQ is a read request: file, `octet` (as it is, byte by byte), and wishes: size of the file, 512 bytes per block, repeat after 6 seconds. **The answer comes from another port** (34150), not from 69. Then one block, one confirmation, one block... So it is slow over long ways: one block per round trip. The sizes: 33 bytes are not data, but the answer to the wishes (`tsize`, `blksize`, `timeout` accepted). `tsize 0` in the question means: tell me the size. 4 bytes are a confirmation. 30 bytes are the first and last block: 4 bytes head and our file with 26 bytes.
+
+**And the firewall?** The answer comes from a **new** port, so it does not belong to the question on port 69. A normal stateful rule blocks it. The firewall needs a helper for TFTP that reads the request and opens the way for the answer.
 
 **Why is TFTP so slow over a long line?** It sends one block and waits for the answer. With 512 bytes per round trip and 50 ms, that is only 10 KB per second. Larger blocks help. On a Cisco device: `ip tftp blocksize 1468`.
 
@@ -410,6 +433,8 @@ With FTP you copy files. With these two, you work with them **as if they were on
 
 **Signed SMB:** with *SMB signing*, each message carries a proof. So nobody can change it on the way, or take your login and use it at another server (**NTLM relay**; NTLM is the older Windows login method, used where Kerberos does not work). Switch off the very old version **SMBv1**. It has holes through which a program from outside can take over the computer: the worm **WannaCry** spread around the world in this way, over port 445. And it cannot encrypt. But first look for old scanners, printers and disk boxes that know nothing newer.
 
+**The old disk box answers ping, but Windows 11 does not open it?** Then it probably knows only SMB 1, and today's Windows no longer has this switched on. Update the box or replace it. Do not switch SMB 1 on again.
+
 **Who is allowed, with NFS?** Version 3 believes the client. The client says "I am user number 1001", and the server checks only the address of the computer. So number 1001 on two computers is the same owner, even if they are different people. `root_squash` (the normal setting) turns the root user of the client into a user without rights. Real proof needs Kerberos (`sec=krb5`).
 
 **The NFS server is away, and programs hang, for ever.** This is the normal setting (**hard** mount): the client repeats until the server is back. So nothing is lost, but Ctrl+C does not stop the program. Only `kill -9` does, and sometimes even that needs patience. With **soft**, there is an error after some time, but half written data may be damaged. Better: mount only when needed (automount), or a server with a replacement. `sudo umount -l` takes a dead mount away (`-l` = lazy: remove the name now, clean up later).
@@ -423,6 +448,8 @@ New-SmbShare -Name Sales -Path D:\Sales -ChangeAccess "Authenticated Users"
 ```
 
 **Two locks, one after the other:** the **share permission** counts only over the network. The **NTFS permission** (tab *Security*) counts always, also at the computer itself. Over the network, both are checked, and **the stricter one wins**.
+
+**How many may use it at the same time?** A normal Windows (Home or Pro) allows at most **20** connections to its shares. A bigger office needs a NAS, a Windows Server or storage in the cloud.
 
 **And if a user is in several groups?** The rights of all groups are **added**. But a **Deny** wins over an Allow of the same level. (Only an Allow that is set directly on the file wins over a Deny that the file inherited from its folder.) Example: Anna is in *Sales* (Allow Modify) and in *Trainees* (Deny Write). She can read, but not write. And a surprise: she can still **delete**, because Delete belongs to Modify and not to Write. Because this is hard to foresee, use Deny almost never. Give Allow only to the right groups.
 
@@ -460,6 +487,8 @@ net use Z: /delete
 | "Multiple connections ... with different user names" (1219) | You are already connected to this server as somebody else: `net use * /delete` |
 | Drive has a red cross in the morning | The network was not ready at login, for example Wi-Fi or VPN. Click on it |
 
+**The red cross every morning, for good:** the group policy *Always wait for the network at computer startup and logon* makes Windows wait. Or a small script connects the drive after the network is there.
+
 #### Workgroup or domain?
 
 | | **Workgroup** | **Domain** |
@@ -486,13 +515,23 @@ net use Z: /delete
 | 445 TCP | SMB: group policies, drives |
 | 3268, 3269 (encrypted) | Global catalog: search in all domains of the company |
 
+**RPC through a firewall, without opening 16,000 ports to everybody.** Three ways:
+
+1. Tell the service to use **one fixed port** (a value in the registry, for example for the copying of the directory). Then allow only 135 and this port.
+2. Open the big range, but only **between the two servers**.
+3. Take a firewall that understands RPC. It reads the answer of 135 and opens only the port that is named there.
+
 **How does the PC find a domain controller?** It asks the DNS for a special record. You can ask the same: `nslookup -type=srv _ldap._tcp.dc._msdcs.example.com` (with the name of your domain). No answer means: the PC uses the wrong DNS server, for example the home router or a public one. Only the DNS of the company knows this name.
 
 Look: *Settings*, *System*, *About*, or `systeminfo` (line "Domain"; `WORKGROUP` is the normal name of a workgroup). Change: *Settings*, *Accounts*, *Access work or school*, or `sysdm.cpl`, button *Change*. Joining a domain needs an account with this right, and a restart. Windows **Home** cannot join.
 
 **Why does a PC in Oslo use a server in Sydney?** The Active Directory knows **sites**, and each subnet belongs to one. The PC takes the nearest server by its subnet. If you make a new subnet, enter it in *Active Directory Sites and Services*, too. Otherwise the PC does not know where it is. **DFS** uses the same knowledge: one path such as `\\corp.example\data` stands for copies on several servers, and each PC gets the copy in its own site.
 
+**A new file server with the old name.** An alias in the DNS is not enough, because the new server refuses a name that it does not know. Tell it: `netdom computername FS2 /add:FS1.corp.example`. This also registers the name for Kerberos.
+
 For whole disks over the network (block storage), there are **iSCSI** (TCP 3260) and **Fibre Channel**. This kind of network is called a **SAN**. A **NAS** is a box with SMB and NFS.
+
+**Who may see which disk?** In a SAN, a disk for a server is called a **LUN**. Two locks belong to it. **Zoning**, in the Fibre Channel switch, says which **devices** see each other. **LUN masking**, in the storage box, says which **server** sees which disk. Both matter, because two servers that write to the same LUN without a cluster file system **destroy the data**.
 
 **Rules for iSCSI.** Your server believes that this is its own disk. If a disk does not answer for some seconds, programs freeze, virtual machines stand still, and disks switch to "read only". So:
 
@@ -524,13 +563,23 @@ Read it like an address, from right to left: domain corp.example, department Sal
 | **SPICE** | Often TCP 5900 and up | Screen of a **virtual machine**, given by the host, also before the system starts | The host decides. With TLS, only in the admin network |
 | **VPN** | See [VPN](/networking/34-ipsec-and-openvpn/) | Not a remote control, but the safe way **to** one | A stolen laptop is inside. Second factor, only the needed targets |
 
+**Windows 10 and 11 have an SSH client built in.** Open PowerShell and type `ssh anna@srv1`. You do not need PuTTY for this.
+
+**RDP on another port than 3389?** It hides you only from the simplest scans. It is no protection.
+
+**The password has expired, and RDP does not let you in to change it.** With NLA, the login is checked **before** a window exists, so there is no place to type a new one. Ways out: a web page of the company for passwords, a VPN client that can change it, or the helpdesk, after it has checked who you are.
+
 **On a very slow line,** take SSH. Text needs only a few bytes. RDP, VNC and web pages send pictures.
 
 **How do keys work?** `ssh-keygen` makes a pair. The **public** key goes to the server, into the file `~/.ssh/authorized_keys` (`ssh-copy-id USER@SERVER` puts it there). The **private** key stays with you. The risk: a stolen private key opens the door and never runs out by itself. So protect it with a passphrase, and delete the keys of people who left. After a change in `/etc/ssh/sshd_config`, `sudo sshd -t` checks the file for typing errors **before** you reload.
 
 **`Permission denied (publickey)`:** the server is there, but does not accept your key. Check in this order: the right user name? The right private key (`ssh -i FILE`)? Does the public key stand in `authorized_keys`? And its rights: the server ignores the file if others may write to it. So `chmod 700 ~/.ssh` (only the owner may enter) and `chmod 600 ~/.ssh/authorized_keys` (only the owner may read and write).
 
+**The same for your private key.** If others on your computer may read the file, ssh ignores it: `Permissions 0644 for 'id_ed25519' are too open`. The cure: `chmod 600 ~/.ssh/id_ed25519`.
+
 **SSH needs 20 seconds until the password, and then it is fast?** Often a DNS server does not answer. Repair the DNS setting of the server first. On old servers, or if `UseDNS yes` stands in `sshd_config`, the server looks up the name of your address: write `UseDNS no` (normal since OpenSSH 6.8). Also test with `ssh -o GSSAPIAuthentication=no USER@SERVER`: if it is fast then, the login by Kerberos was waiting.
+
+**The line breaks, and your long job is dead?** When an SSH session ends, the programs in it are ended, too. So start long work inside **`tmux`** (or `screen`). After a new login, `tmux attach` brings you back into the running session.
 
 **Only keys, no passwords: the safe order.** Many people have locked themselves out here. So:
 
@@ -542,9 +591,13 @@ Read it like an address, from right to left: domain corp.example, department Sal
 
 **RDP or VNC?** VNC shows the **living screen**: the person in front of it sees everything and can move the mouse, too. With RDP you get a session, and on Windows 10 and 11 the screen there is **locked**. Only **Pro** and **Enterprise** can be reached by RDP, **Home** cannot. And on Pro you must switch it on (*Settings*, *System*, *Remote Desktop*) and the firewall must allow it. For helping somebody, or for Home, there is **Quick Assist**.
 
+**"The connection was denied because the user account is not authorized for remote login":** only administrators and members of the local group **Remote Desktop Users** may come in. Add the user to this group.
+
 **Start it by keyboard:** `Win`+`R`, then **`mstsc`** opens the Remote Desktop client of Windows. `mstsc /v:pc7` connects directly to pc7.
 
 **RDP opens a door for files, too.** It can bring the drives, the clipboard and the printers of your PC into the session. That is comfortable. But data can leave the company this way, and malware can come in. So companies switch it off by a policy.
+
+**"The identity of the remote computer cannot be verified":** Windows signs its own certificate for RDP, so nobody can check it. The warning is usual, but a man in the middle would cause **the same** one. Better: give the PCs certificates of the company CA, and connect with the **name**, not with the IP address.
 
 **"Too many users are logged in":** a Windows server allows **two** RDP sessions for administrators. A session that you only closed with the X still counts. So sign out. For many users, the server needs the role *Remote Desktop Services*, with licences.
 
@@ -559,6 +612,8 @@ Read it like an address, from right to left: domain corp.example, department Sal
 | **RMM** (remote monitoring and management) | A small program (**agent**) on **every** computer reports to one center | See below |
 
 With **RMM**, a service company looks after thousands of computers of many customers: alarms, updates, scripts, remote control. That is also the danger: whoever takes over the center is administrator **everywhere at once**. So: second factor, few rights for each technician, updates at once, the console only by VPN, and alarms for unusual actions.
+
+**One tool, not five.** Make a list of all remote control programs in the company. Choose **one**, remove and block the others. Give each helper an own account with a second factor, and keep a log of the sessions. Otherwise nobody notices the tool that the attacker brought along. (And an agent works only while the PC is switched on and has a network.)
 
 **The first SSH connection** asks: "The authenticity of host ... can't be established. Fingerprint SHA256:...". Compare this **fingerprint** with the one that the administrator of the server gives you. Then it is saved. Later, one day: `REMOTE HOST IDENTIFICATION HAS CHANGED`. Either the server was installed new, **or somebody stands in the middle**. Ask first, in another way. Only then delete the old key with `ssh-keygen -R SERVER`.
 
@@ -583,6 +638,8 @@ ssh -L 5432:10.0.5.20:5432 anna@jump.example.com
 
 - **SIP** (Session Initiation Protocol, 5060, with TLS 5061): rings, answers, hangs up. The **signalling**.
 - **RTP**: the voice itself, over **UDP**, on changing high ports. A small packet every 20 ms.
+
+**RTCP** is the small companion of RTP. Both ends regularly tell each other how many packets were lost, how much they jump (jitter), and how long the way takes. If a firewall blocks only RTCP, the call goes on, and only these numbers are missing.
 
 **One call, step by step:**
 
@@ -635,6 +692,8 @@ Inside INVITE and 200 OK there is a small text (**SDP**): `c=IN IP4 10.1.20.5` i
 
 Even with both, a recording still shows **who** talks with whom, when and how long. Only the content is hidden. And you can no longer read SIP on the wire: for faults, you need the logs of the phone system.
 
+**And if the company must record calls?** At a mirror port, you get only encrypted voice. So record at a place that **takes part** in the call: the phone system or the SBC (the standard for this is **SIPREC**). And tell the people. In many countries, they must agree.
+
 "It rings, but nobody hears anything", or only one hears: SIP works, RTP is blocked, often because of [NAT](/networking/23-nat/#what-nat-breaks). Other words: a **PBX** is the phone system of the company, H.323 (1720) is an older standard. An **SBC** (session border controller) stands at the edge, like a firewall for calls, and repairs such addresses.
 
 **What must the firewall allow for voice?** Port 5060 alone is not enough: the phone rings, and there is silence. The voice itself (RTP) uses a range of UDP ports. The provider or the telephone system tells you which one, for example 10000 to 20000. Allow this range **only** between the addresses of the provider and your telephone system or SBC. Or use a firewall that reads SIP and opens the right ports by itself.
@@ -645,6 +704,8 @@ Even with both, a recording still shows **who** talks with whom, when and how lo
 
 - **SIP trunk:** the line of the phone system to the public telephone network, over IP, from a provider. It replaces the old ISDN and analog lines.
 - **ATA** (analog telephone adapter): a small box for old phones, fax machines and door phones. The phone goes into an **FXS** port, which gives tone and ringing current. An **FXO** port goes the other way, to the old line of the telephone company.
+
+**How many lines does the trunk need?** First the average: calls per hour × length in hours. 300 calls of 3 minutes are 300 × 0.05 = **15** calls at the same time, "15 **Erlang**". But calls come at random, so there are peaks. If only about 1 of 100 calls may be refused, you need about **24** lines (from the table *Erlang B*).
 
 **The line to headquarters is dead. Can the branch still call?** If the phone system stands only there: no, not even an emergency call. So prepare: a small replacement in the router of the branch (Cisco calls it **SRST**) with an own line, or a second line, or mobile phones. And for each phone, store the right building and floor, so that the ambulance finds the place.
 

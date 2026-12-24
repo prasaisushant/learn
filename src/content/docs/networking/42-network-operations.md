@@ -149,6 +149,14 @@ flowchart LR
 
 **SLA** (service level agreement): what the provider promises: availability, reaction time, money back. Know **before** the failure which number to call.
 
+**Three more papers with short names:**
+
+| | What it is |
+| --- | --- |
+| **MOU** (memorandum of understanding) | "We want to work together, in this way." An intention, normally without penalties |
+| **SOW** (statement of work) | Exactly which work, until when, and when it counts as finished |
+| **PO** (purchase order) | "We order 10 switches at this price" |
+
 **A document that is wrong is worse than none.** So: change the document in the same step as the network, or better, create it from the network (LLDP, API).
 
 **IPAM** (IP address management): in the beginning a table is enough: network, VLAN, name, gateway, DHCP range, who, since when. Later a program such as NetBox, which other programs can ask through an API. It is then the **source of truth**: not the network says how it should be, but this list.
@@ -165,6 +173,8 @@ In one sentence for the exam: an IPAM program never gives one address twice, war
 - **Copper ends at the patch panel, fibre at the fibre distribution panel.** The cable between the buildings has perhaps 24 fibres, each thinner than a hair. In a flat drawer of the rack, each one is melted (**spliced**) to a short piece with a plug. In front, there are couplings for **LC** or **SC** plugs. There you plug in the patch cable to the switch. So nobody ever touches the thin fibres. Caps on unused couplings: dust is the most frequent fault.
 - **NOC** (network operations centre): the room, or the team, that watches the network day and night and takes the first alarms. The same for security is called **SOC**.
 
+**Leave some fibres dark.** Do not use all of them at once. With 12 fibres, you have 6 links of two. Keep some free for broken ones and for later. And between buildings, lay **much more** than you need today, for example 24 for each building. The digging is expensive, not the glass. When the work is finished, demand labels, plans of the way, and a measured protocol for **every** fibre.
+
 **Two ways to join two fibres:** the **fusion splice** melts them together with an electric arc. Best quality, but the device is expensive. The **mechanical splice** holds the two ends against each other in a small clamp. Quick, but more light is lost.
 
 ### The rack
@@ -175,6 +185,8 @@ In one sentence for the exam: an IPAM program never gives one address twice, war
 - Close empty units with **blanking panels**, so that hot air does not come back.
 - **Cable management:** cable guides, Velcro instead of cable ties, colours by purpose, a **label at both ends**.
 - **Lock** the rack.
+
+**One screen for ten servers:** a **KVM switch** (keyboard, video, mouse) connects one keyboard, monitor and mouse with several servers. It has nothing to do with the data network, in spite of the word "switch". With *KVM over IP*, you do the same from a distance.
 
 **The door of the room, and a power cut:** electric locks come in two kinds. **Fail-safe** opens without power: needed on escape routes, so that nobody is locked in during a fire. **Fail-secure** stays closed. If your locks get their power by PoE, think: what does the door do when the switch restarts? The fire rules decide first.
 
@@ -222,14 +234,16 @@ Most failures are made by ourselves: during changes. So a process, no matter how
 1. **Request:** what, why, who asks for it?
 2. **Effect and risk:** who will notice, what can go wrong?
 3. **Plan:** the exact commands, in order.
-4. **Test:** in a lab. (You have one now.)
+4. **Test:** in a lab. (You have one now.) It shows you the commands and the logic. It does not show the limits of the real hardware: speed, full tables, cables, PoE, and faults of exactly this model.
 5. **Way back (rollback):** the exact commands, **and at which time you use them**.
 6. **Approval:** a second person, or the CAB (change advisory board).
 7. **Maintenance window:** when it disturbs least. Announce it.
 8. **Do it, check it** against a list that was written before.
 9. **Document.**
 
-**Emergency change:** first repair, then write it down, at the latest the next day.
+**Emergency change:** a quick yes from the emergency group (**ECAB**) or the manager on duty, then the repair, then the full papers, at the latest the next day.
+
+**Incident or problem?** An **incident** is "it does not work". The goal is that people can work again **quickly**, even with a workaround. A **problem** is the **cause** behind it. If the same incident comes for the third time, open a problem, link all tickets to it, and search until the cause is gone.
 
 **22:00, but where?** Announce a window with date **and** time zone, best in UTC plus the local time of each site. UTC = local time minus the offset. Example: 22:00 at UTC-5 is 22 + 5 = 27, so **03:00 UTC the next day**. That is 04:00 at UTC+1, and 12:00 noon at UTC+9. Night in New York is lunch time in Tokyo. So look at all sites that are affected before you choose.
 
@@ -310,11 +324,15 @@ The simplest system for all devices: every night a program gets all configuratio
 | **Patch** | A small update that repairs a fault or a security hole. Test first, then a few, then all. Read the release notes |
 | **Decommissioning** | Delete configuration and keys, remove it from monitoring, DNS and IPAM, take out the disk or destroy it |
 
+**Old cables: do not simply pull them out.** First unplug the cable at the panel, and put a label on it. Wait some weeks. Somebody may miss it: the alarm, the lift, a door. If nobody calls, pull it out and correct the plan.
+
 **Write the words out.** Makers use the short forms differently: at Cisco, *EoS* means end of **sale**, and the last day of help is called *LDoS* (last day of support). After it, there are no repairs, no spare parts and no answers.
 
 Upgrade of an IOS device: check space (`show flash:`), copy the image with SCP, compare the **checksum** (`verify /md5 flash:FILE HASH`), save the configuration, `boot system flash:FILE`, restart in the window, `show version`.
 
 **Licences** belong in the inventory, with an end date. A switch that stops routing on 1 January because a licence has ended is a popular New Year surprise.
+
+**When the security licence of a firewall ends,** it usually goes on working. That is the dangerous part. The rules still count, but the updates stop: new attacks, new malware and new bad pages are no longer recognised. So let the monitoring watch the end date and the **age of the last update**.
 
 ### Access for administration
 
@@ -327,6 +345,8 @@ Upgrade of an IOS device: check space (`show flash:`), copy the image with SCP, 
 - **Jump box:** the only computer from which devices can be managed. With MFA and logs.
 - **SSH, HTTPS, API** yes. Telnet and HTTP no.
 
+**Test the emergency entrance every month,** up to the login prompt. It dies silently: the contract of the SIM card has ended, an account has expired, the console cable hangs in another device. Or it gets its power from the same socket as everything else.
+
 **A small computer inside the server: BMC** (baseboard management controller; the makers call it iDRAC or iLO, and the old protocol is IPMI). It has its own network port and lives even if the server is switched off. You see the screen, press the power button and start from a file, as if you stood in front of it. So whoever gets in there owns the server. It belongs only into the management network behind the jump box. Change the default password, install its updates, and switch IPMI over the network off.
 
 ### When the building burns: recovery
@@ -337,6 +357,8 @@ Upgrade of an IOS device: check space (`show flash:`), copy the image with SCP, 
 | **RTO** (recovery time objective) | How **long** may it take until it runs again? | 8 h |
 | **MTTR** (mean time to repair) | How long does a repair take on average? | 3 h |
 | **MTBF** (mean time between failures) | How long does it run on average between two failures? | 200,000 h |
+
+**Where do these numbers come from?** From a **business impact analysis** (**BIA**). For each service, you ask: what happens to the company if it is gone for an hour, a day, a week? From the answers follow RPO, RTO and the order of the repair.
 
 ```mermaid
 flowchart LR
@@ -359,6 +381,8 @@ Availability = MTBF / (MTBF + MTTR). With 1000 h and 1 h: 99.9 %.
 
 **3-2-1:** three copies, two different kinds of storage, one in another place (and one that nobody can delete over the network).
 
+**Immutable** means: for a fixed time, **nobody** can change or delete this backup, not even an administrator. So an attacker who has stolen the administrator's password cannot destroy it.
+
 **What does each backup contain?** Picture it: full backup on Sunday, crash on Thursday morning.
 
 | Kind | Saves | On Thursday you need |
@@ -369,6 +393,8 @@ Availability = MTBF / (MTBF + MTTR). With 1000 h and 1 h: 99.9 %.
 
 A **synthetic full** backup is put together on the backup server from the full one and the small ones, so the real servers are not disturbed.
 
+The way over the night line becomes shorter with **compression** and **deduplication**: a block that is already there is not sent and stored again.
+
 **Replication** is not a backup. It keeps a second system equal all the time, for a small RPO:
 
 - **Synchronous:** a write counts only when **both** have it. Nothing is lost. But each write waits for the way there and back, so only over short distances (some milliseconds).
@@ -376,7 +402,13 @@ A **synthetic full** backup is put together on the backup server from the full o
 
 The network needs enough bandwidth, and a way to send the users to the other place (DNS, BGP, load balancer). And it copies **every mistake**: a deleted table and encrypted files are gone in both places. So you still need backups.
 
+**The way back is a change of its own (failback).** The main site is alive again, but its data are old. So: first copy the new data back while everything runs. Then stop the writing for a short time, copy the last rest, switch over, and test. Do this **by hand**. If it happens by itself, an unstable main site makes everything jump back and forth.
+
 **Exercises:** in a **tabletop exercise**, everybody sits at a table and plays it through: "It is Monday, 9 o'clock, all is encrypted. What do you do? Who calls whom? Where is the phone list, if the server is dead?" In a **validation test**, you really switch over. **A backup that was never restored is only a hope.**
+
+**Test copies in a cage.** If you start copies of real servers for a test, put them into an own VLAN or VRF **without** a route to the real network. Give them their own copy of DNS and directory, and reach them only by console. Otherwise there are suddenly two servers with the same address, and the copy sends real mails and bills. Check the cage **before** you start the first one.
+
+**The saved configuration does not fit every device.** Another model has other port names, commands and licences. Keys, SNMPv3 users and the file `vlan.dat` are not in the text at all. So keep one equal device as a spare, or a contract that brings one in time. Or prepare a converted configuration, and test it.
 
 **In which order do you switch everything on again?** Each thing needs the one above it:
 
@@ -405,6 +437,8 @@ Keep this plan, the phone numbers, the passwords and the **keys of the backup** 
 | **Way back** | The two lines in reverse. **Decision at 20:30**, no discussion |
 | After | Save, plan and IPAM changed, monitoring adapted, old line cancelled only after two weeks |
 | New public addresses? | A and AAAA records (lower the TTL days before), SPF, PTR at the **new** provider, port forwarding and access lists, the VPN partners at the other end, partners who allow only your old address, monitoring |
+
+**The part that everybody forgets when the provider changes:** lists at **other** people. A partner allows only your old address in their firewall. The other end of a VPN has your old address as its neighbour. A cloud service accepts logins only from it. Collect these before, and tell them the new address and the day.
 
 At 20:12 the telephone does not work: the new firewall blocks SIP. At 20:30 it is still not found. **Way back.** The next Thursday, with the right rule, it takes six minutes. This was **not** a failure: it was a good change.
 
@@ -470,6 +504,8 @@ Your own small backup of configurations, with Git. In `learn/labs/networking`, w
    </details>
 
 8. `sudo ./15-ospf/teardown.sh`
+
+**The file is there, but it has 0 bytes?** Then the script ran, but got nothing: the user has too few rights, `--More--` stops the output (`terminal length 0` helps), or the disk is full. So check the **size** and one known line of every backup, and raise an alarm for an empty one.
 
 ## Exercises
 

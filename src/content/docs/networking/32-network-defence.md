@@ -168,9 +168,13 @@ flowchart LR
 
 **Is a protection worth its price?** One damage costs 20,000 (**SLE**, single loss expectancy). It happens every fourth year, so 0.25 times per year (**ARO**, annual rate of occurrence). So on average: 20,000 × 0.25 = 5,000 per year (**ALE**, annual loss expectancy). A protection for 2,000 per year is worth it, one for 9,000 is not.
 
+**What people forget in the first number:** the lost trust of customers, penalties from contracts, overtime. And in the second one: no protection is complete, so a part of the damage remains.
+
 **CVSS says how bad the hole is, not how bad it is for you.** Ask three more questions. Can people reach the system from the internet? Is the hole already used in attacks (the list **KEV** of the US authority CISA tells you)? And how valuable is the system? A 7 at your web shop can be more urgent than a 9 at a printer without network.
 
 What to do with a risk: **avoid** it (switch the thing off), **reduce** it, **transfer** it (insurance), or **accept** it, in writing.
+
+**Residual risk** is what remains after all protections. Something always remains. If it is still too high, go through the four ways once more.
 
 **Who may accept a risk?** Not the technician. The person who is responsible for this part of the company must know it and sign it. It stands in a list (**risk register**) and is checked again regularly.
 
@@ -188,6 +192,9 @@ Three words that are often mixed up. A **patch** removes the hole. A **workaroun
 | **Ransomware** | Encrypts your data and wants money. Backup that is **not** reachable over the network! |
 | **Spyware**, **keylogger** | Watches, records the keys |
 | **Rootkit** | Hides deep in the system |
+| **Logic bomb** | Sleeps until a date or an event comes, for example "my name is no longer in the list of employees" |
+| **Adware** | Shows advertising and collects what you do |
+| **Fileless** malware | Brings no file of its own. It uses tools that are already there, such as PowerShell (*living off the land*), and lives only in memory. A scan of files finds nothing. An **EDR** (a guard on the PC that watches the behaviour) can |
 | **Botnet** | Many infected devices, controlled from a distance (**C2**, command and control) |
 
 Signs in the network: many DNS questions for strange names, connections at regular intervals to the same foreign address, one pc that contacts all others on port 445, uploads at night.
@@ -198,7 +205,11 @@ Signs in the network: many DNS questions for strange names, connections at regul
 
 **The harm can come from a friend: supply chain attack.** Nobody breaks into your network. The attacker goes to your **supplier**: a manipulated update, a hidden door in a program library, a counterfeit switch. You install it yourself, because you trust it. Protection: buy from official sellers. Check the signature or hash of each file. Keep a list of what you use. Give the tools of suppliers few rights and an own segment, and watch where they connect to.
 
+**A supplier with remote access** gets a contract with clear points: persons with names and no shared account, a second factor, a report of every security incident, updates, and accounts that are deleted when somebody leaves.
+
 **DNS tunnel:** why many strange names? The firewall blocks everything from inside except DNS. So malware packs stolen data **into the names**: `4d7a90bf2c...e1.bad.example`. Your own resolver obediently passes the question on, to the name server of `bad.example`, and that one belongs to the attacker. Commands come back in TXT answers. You see it by very many, very long, always different names under **one** domain. What to do: take the computer off the network, block the domain. Prevention: only your own resolver may ask outside on port 53, and it filters and keeps a log.
+
+**Many short names with `NXDOMAIN` are something else.** Malware must find its C2 server. If there were only one name, you would block it. So it **calculates** hundreds of names every day, such as `xkqzvw.example`, and tries them all (**DGA**, domain generation algorithm). The attacker registers only one of them. In the log you see: many random names under **many** domains, nearly all without an answer. The few with an answer are the C2 server.
 
 **A tunnel in ping.** Data can also hide in the content of ICMP packets. A normal ping has a small, always equal content (Linux 56 bytes, Windows 32), and the answer brings back exactly the same. Large and changing contents are suspicious. So allow ping to the outside only from the computers of the administrators, or limit its size and number.
 
@@ -286,11 +297,17 @@ n>s "real guests only" green
 | **Protocol** | Fill the tables | **SYN flood** | SYN cookies, limits |
 | **Application** | Expensive requests | Search for "a" 5000 times per second | Rate limit, cache, WAF |
 
+**Attack, or many real customers?** Real people come after an event that you know (advertising, a sale). They load whole pages with pictures, use different browsers, log in and buy. An attack asks again and again for the same expensive address, often from networks that have never been here.
+
+**An attack on your name servers:** millions of questions for names that do not exist, `a7x.shop.example`, `k2q.shop.example`. Each name is new, so no cache helps. (**Random subdomain attack**, NXDOMAIN flood.) What helps: a DNS provider with anycast and protection against DDoS, and a limit for equal answers (**response rate limiting**).
+
 **An attack that is slow on purpose: Slowloris.** The attacker opens hundreds of connections and sends the header of his request one letter at a time. He never finishes. All places of the web server are taken, and there is nearly no traffic to see. Protection: a time limit for the **whole** header, a limit of connections per sender, and a reverse proxy or CDN in front, which passes on only complete requests.
 
 A **scrubbing centre** is a big network of a provider. During the attack, all your traffic goes there, the bad packets are thrown away, and only the good ones come to you.
 
 The last remedy is the **black hole** (RTBH, remotely triggered black hole): you announce the attacked address to your provider by [BGP](/networking/17-bgp/) with a special mark, and he throws away **everything** for it. Your line is free again for all others. But this one address is gone, for good visitors too.
+
+**Finer than a black hole: BGP FlowSpec.** You send your provider a **filter rule** by BGP, for example "throw away UDP to 198.51.100.10". The flood stops, and the web page on TCP 443 goes on working. The provider must offer this.
 
 With a CDN or WAF in the cloud: your server may accept only **its** addresses. Otherwise attackers go directly to the server and past the protection.
 
@@ -321,6 +338,8 @@ TcpExtTCPReqQFullDrop           3798               0.0
 `ss`: `-H` no heading, `-t` TCP, `-n` numbers, `state syn-recv`: half-open connections. Columns: receive queue, send queue, own address, other side. (`::ffff:` is the way to write IPv4 in an IPv6 socket.) The foreign addresses are invented. `nstat -az` shows counters of the kernel (`-a` absolute, `-z` zeros too): name, number, rate. **`TCPReqQFullDrop`: 3798 requests were thrown away because the table was full.**
 
 **SYN cookies** are the solution. The server stores **nothing** and hides the information in its own sequence number of the answer. If the client is real, it sends this number back with its ACK, and only then does the server take memory.
+
+**A firewall can do this for the server** (**SYN proxy**). It finishes the handshake itself, and only then connects to the server. The side effect: from outside, the port looks open even if the server is dead. So test with a real page and not only with an open port.
 
 > **In plain words:** instead of writing your name in the reservation book, the waiter gives you a ticket. He only sets the table for people who come back with a ticket.
 
@@ -381,6 +400,8 @@ The attacker cannot open the web page any more, the friend can.
 | Does | Reports | Drops the packets |
 | If it is wrong | An unnecessary alarm | A blocked customer |
 | If it fails | Nobody notices | Decide: line closed (fail closed) or open (fail open) |
+
+**Where do you put the sensor?** **Outside** the firewall, it sees every attempt: much noise, and behind NAT it cannot say which computer is meant. **Inside**, it sees what really came through, and which of your computers behave strangely. If you have only one, put it inside.
 
 **Open or closed when it fails?** Ask what is worse. An emergency exit must open, because life comes first (**fail open**). A firewall normally closes, because nothing unchecked may pass (**fail closed**).
 
@@ -448,6 +469,8 @@ In practice: no VPN into the whole network, but a gate in front of each applicat
 
 What is better than with a VPN? A VPN gateway is visible on the internet itself, and it usually checks your device once, at login. ZTNA checks person and device again and again.
 
+**A limit of ZTNA:** only the device of the user can start a connection. Nobody can reach the laptop from the company. So the management of software needs an agent that fetches its jobs itself, and the telephone program must register outwards.
+
 The two parts have names. The **policy decision point** thinks: who, which device, from where, is that normal? The **policy enforcement point** is the gate that opens or stays closed, for each access. And from the internet, the application is **invisible**: only the gate can be reached.
 
 **How can an application be reached if no door is open?** A trick with the direction. A small program inside, the **connector**, opens a connection from inside **out** to the provider of the gate, over TCP 443. The user also goes to the provider and logs in there. The provider joins the two. Whoever scans your address finds no open port.
@@ -475,6 +498,8 @@ The two parts have names. The **policy decision point** thinks: who, which devic
 
 **The side door past MFA:** very old mail and login methods (*legacy authentication*, for example IMAP with name and password) cannot ask for a second factor at all. Attackers look exactly for these. So block them. Otherwise, MFA protects only the front door.
 
+**App password:** an old program cannot ask for a second factor. Some services then give you a long extra password, only for this program. It goes **around** the second factor, so it is only a help for a short time. Delete it when you no longer need it.
+
 At the login page, a lock or a growing pause after some errors stops the first two. With a stolen database, the attacker tries at home without any limit: then only length and slow [hashes](/networking/27-tls/) help.
 
 **A password policy** has these parts:
@@ -489,6 +514,8 @@ At the login page, a lock or a growing pause after some errors stops the first t
 | **Block list** | Known stolen and common ones forbidden | |
 | **Management** | A **password manager** makes and stores a different one for each page | You remember only one |
 | **Alternatives** | MFA, certificates, biometrics, passkeys | See below |
+
+**Your password manager offers nothing? Be suspicious.** It fills in the password only on **exactly** the saved domain. If the page looks like your bank and the manager stays silent, the address is probably false.
 
 **Locked again and again after a new password?** A device still tries the old one: mail on the phone, a network drive, a scheduled task, an old session. In the security log of the domain controller, the message about the lock names the **computer** that asked. Repair the password there first, and only then unlock.
 
@@ -529,6 +556,8 @@ On Cisco devices: `security passwords min-length 12` and `login block-for 120 at
 
 Whoever stands in front of the switch has won: password reset by the console takes minutes. So: locked rooms and racks, badge readers, biometrics, cameras (they do not prevent, they prove), an **access control vestibule** (mantrap: two doors, only one opens), visitors with company, sensors for opening. And **awareness training** for everybody: people are the most used way in.
 
+**Lock the sockets, too.** There are small plastic locks for empty RJ45 and USB sockets that open only with a tool. Together with a switched-off port or 802.1X, this is good for halls and meeting rooms.
+
 **What does an electric door do without power?** **Fail-safe**: it opens. You need this on escape routes. **Fail-secure**: it stays locked. Ask this question before a door lock hangs on PoE, because then a dead switch decides.
 
 **Old badges can be copied** by somebody who stands beside you. Use modern encrypted cards, or a second proof at the door, such as a PIN.
@@ -556,18 +585,27 @@ Every protection belongs to one of four **kinds**:
 
 **In transit** (on the way): TLS, IPsec, SSH, MACsec on the cable. **At rest** (stored): encrypted disks, so that a stolen one is worthless. **Key management:** who has the keys, where are they, when are they changed? A key beside the lock protects nothing.
 
+**What encrypted storage does not help against:** a stolen **account**, or a folder that is open to everybody. The service unlocks the data for whoever is allowed. In a cloud, you can bring your **own key** (customer-managed key). Then you control who uses it and can take it back. But if you lose the key, the data is lost.
+
 **Where does the key of an encrypted disk stay?** In the **TPM** (trusted platform module), a small chip on the board of the computer that keeps keys. **BitLocker** of Windows uses it. The chip gives the key out only if the computer starts unchanged. Take the disk out and put it into another PC, and it stays locked. For repairs, there is a long **recovery key**. Store it somewhere else than on this PC.
+
+**Delete a disk in one second: crypto erase.** If **everything** on the disk was encrypted from the first day, you only destroy the **key**. The data is still there, but nobody can read it. The condition: no copy of the key exists anywhere, and that includes the recovery key.
+
+**Protect the start of the PC, too.** Otherwise a thief starts a foreign system from a USB stick and reads your disk. In the firmware (**UEFI**, the successor of the BIOS): switch off **booting from USB**, set an **administrator password** for the firmware, and leave **Secure Boot** on (only signed systems may start). Together with an encrypted disk, this is a good protection.
 
 ### Laws and standards
 
 | Name | About |
 | --- | --- |
-| **GDPR** | Personal data of people in the EU. Report a leak within 72 hours |
-| **PCI DSS** | Everybody who handles card data. Scans, logs, encryption. A separate network is not demanded but recommended: only systems that touch card data are checked, so the check becomes smaller and cheaper. You must prove by tests that it is really separate |
+| **GDPR** | Personal data of people in the EU. Report a leak to the authority for data protection within 72 hours, counted from the moment when you **know** of it. If the danger for the people is high, tell them, too, without delay |
+| **PCI DSS** | Everybody who handles card data. Scans, logs, encryption. A separate network is not demanded but recommended: checked are the systems that touch card data, **and** all that are connected to them or can influence their security. In one flat network, that is every office PC. With a real separation, the check becomes smaller and cheaper. You must prove by tests that it is really separate |
 | **Data locality** | Some data may not leave a country. Look at the cloud region and the backup |
 | **ISO 27001**, **NIST CSF** | How to organize security |
 | **AUP** (acceptable use policy) | The house rules: what may employees do with devices and network of the company? Private use, no illegal downloads, no shared passwords, "we record this and that". Everybody signs, so that nobody can say "I did not know" |
+| **NDA** (non-disclosure agreement) | A signed promise: "I tell nobody what I learn here." For employees, suppliers and visitors who see confidential things |
 | **CIS Benchmarks** | Lists for hardening single systems |
+
+**What is personal data?** Everything that can lead to one person. Not only name and birthday, but also a user name, and even an **IP or MAC address with a time** in your log.
 
 **Four kinds of papers:**
 
@@ -606,9 +644,20 @@ An **audit** compares: is it done as written?
 5. **Recover:** bring back, watch.
 6. **Lessons learned:** without blame.
 
+**During an attack, the attacker may read along.** So do not talk about your plan in the mail or chat of the company. Prepare another way before: a list of telephone numbers on paper, a separate chat.
+
+**Which backup is clean?** Perhaps the attacker was already inside for three weeks. Then the backups of these weeks contain his back door, too. So, in this order:
+
+1. Stop the automatic deletion of old backups.
+2. Find the **day of the break-in**.
+3. Take the systems from a backup **before** this day, or install them new. Bring back newer **data** only after a check.
+4. Before you connect them again: close the hole, install the updates, change **all** passwords and keys, and scan in a separated network.
+
 **What do you search for?** For **indicators of compromise** (**IOC**): traces of a known attack. The hash of a file, an IP address, a domain name. Others publish them, and you search for them in your logs and on your computers.
 
 **If it may go to court,** the evidence must be beyond doubt. Then a **chain of custody** is needed: a list without gaps of who had the disk, when, and why. Seal the original. Make a copy bit by bit, with a **write blocker** between them (a device that lets you read but never write). Compare the hash of both, and work only with the copy.
+
+**What disappears first is saved first** (**order of volatility**): the memory, then the open connections and running programs, then the disk, and last the backups.
 
 ## Worked example
 

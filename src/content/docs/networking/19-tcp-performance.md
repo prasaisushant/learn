@@ -371,6 +371,8 @@ What happens with a big packet in front of a small line?
 2. The router throws the packet away and sends ICMP **"Fragmentation needed, the MTU here is 1400"**.
 3. The sender remembers it for this target and sends smaller packets. This is **Path MTU Discovery** (PMTUD).
 
+**There and back can be different.** The two directions may take different ways with a different MTU. So a download can hang while an upload works. The ICMP message must reach the one who **sends** the large packets.
+
 ```console
 $ sudo ip netns exec client ping -c1 -W1 -M do -s 1472 10.2.0.10
 From 10.1.0.1 icmp_seq=1 Frag needed and DF set (mtu = 1400)
@@ -424,7 +426,11 @@ Say it in one sentence, because exams ask it: **only the first fragment has the 
 
 On Cisco: `ip tcp adjust-mss 1360` on the interface.
 
+This command changes only IPv4. For IPv6, there is an own one: `ipv6 tcp adjust-mss 1432`. (For PPPoE: 1492 − 40 for the IPv6 header − 20 for TCP.)
+
 **Jumbo frames** (MTU 9000) are for storage networks. Less headers, less work for the CPU. But **every** device in this layer 2 network must have it. One switch with 1500, and you have built a black hole yourself.
+
+**A switch says nothing.** If a frame is too long, a layer 2 switch throws it away **silently** and only counts it (`giants` or similar). The message "fragmentation needed" can come only from a device of layer 3, a router.
 
 **On Cisco switches** (not run by us): `system mtu 9198` for all ports (many older models need a `reload` after it), on newer ones also `mtu 9198` at one interface. Look: `show system mtu`, and `show interfaces g1/0/1` with `MTU 9198 bytes`. Test from end to end, without cutting: `ping 10.50.0.20 size 9000 df-bit`. For Cisco, `size` is the **whole** IP packet. On Linux it is `ping -M do -s 8972` (plus 28 bytes of headers). The switch may have a larger maximum than the devices, but never a smaller one.
 

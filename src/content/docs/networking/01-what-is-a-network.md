@@ -199,6 +199,8 @@ We write address and port with a colon: `203.0.113.10:443`.
 
 A **protocol** is a set of rules for a conversation. When you call somebody, you also follow one: the phone rings, the other says "hello", you say who you are, and at the end both say "goodbye". If one side does not follow the rules, both are confused.
 
+**What must a protocol fix?** Four things. The **form** of a message (which part stands where). The **meaning** of each part. The **order** of the steps (who speaks first?). And what happens if something **goes wrong**: an error, or no answer in time.
+
 | Protocol | Rules for |
 | --- | --- |
 | **Ethernet** | How devices on one cable talk |

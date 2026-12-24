@@ -188,6 +188,8 @@ Trap in the exam: "What do you do **next**?" Look for which step has just been f
 3. **A test must be able to prove you wrong.** "I restart it and look" proves nothing.
 4. **Write down the time and what you see**, also during the hurry.
 
+**It comes only now and then?** Then "it works now" is no proof. If the fault came about once a day, watch for several days before you close the ticket.
+
 ### Where do I start?
 
 | Way | How | Good if |
@@ -214,6 +216,13 @@ Trap in the exam: "What do you do **next**?" Look for which step has just been f
 1. **Who?** Only one person, a room, a building, everybody? One person: the computer or its cable. One room: the switch or the VLAN. Everybody: router, server, provider.
 2. **What?** One page, all pages, everything?
 3. **Since when?** Suddenly or slowly? Always, or sometimes?
+
+**Which ticket comes first?** Not the one of the loudest person, not the one of the boss, and not simply the oldest. Two questions make the **priority**:
+
+- **Impact:** how many people, or how important a service?
+- **Urgency:** how soon does it hurt?
+
+"The till does not work at noon" beats "the director's second monitor is dark". High impact **and** high urgency: at once.
 
 ### The two-minute check
 
@@ -271,6 +280,8 @@ curl -v https://www.example.com
 | `No route to host` with TCP | ARP failed, or a firewall answered "reject" | Neighbour, firewall |
 | `certificate has expired`, `no alternative certificate subject name` | TLS | Certificate, clock |
 | `502`, `503`, `504` | The proxy is alive, the server behind it is not | Backend |
+
+**`PING: transmit failed. General failure.` on Windows:** the packet did **not even leave** the PC. So do not search in the network. Look at the adapter (switched off?), the address and route (`ipconfig`, `route print`), a VPN or security program that blocks, and the driver.
 
 **`(DUP!)` in the answer of ping** means: more than one answer came to the same question. Causes: a loop or a faulty bundle, two devices with the same IP address, or you have pinged a broadcast or multicast address.
 

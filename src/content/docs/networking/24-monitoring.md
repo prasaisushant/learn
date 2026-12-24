@@ -218,6 +218,8 @@ Set devices to **UTC** where possible. Otherwise, one hour appears twice in the 
 
 **Does NTP know your time zone?** No. NTP always carries **UTC**. Each device adds its own time zone and summer time, only for showing. So if a device is wrong by *exactly* one or more hours, NTP works, and the **time zone** is set wrong. On Cisco: `clock timezone CET 1`, and `clock summer-time CEST recurring last Sun Mar 2:00 last Sun Oct 3:00`. (Without the dates, Cisco takes the rules of the USA, and in Europe the clock is wrong for some weeks in spring and autumn.)
 
+**The clock is right, but the log lines are still in UTC?** On Cisco, `clock timezone` does not change the time stamps of the log. For local time, write: `service timestamps log datetime msec localtime show-timezone`. With many places in the world, better leave all of them in UTC.
+
 ### Values: SNMP
 
 ```scene
@@ -343,6 +345,8 @@ Three pairs of number and value: running time, kind of the trap (…5.3 = linkDo
 
 New devices can do more: **streaming telemetry** (gNMI). The device sends values itself, every second. You also hear of **APIs** (REST): more in [Automation](/networking/40-automation/). Why is this better than asking often? With SNMP the server must ask for **each value**, and each question costs the device work. With telemetry, the device sends only what was ordered. And with an **API**, the monitoring can work with other systems: at an alarm, it calls the ticket system (**webhook**) and opens a ticket by itself.
 
+**Who calls whom in telemetry?** **Dial-in**: the collector connects to the device and orders the values (gNMI). **Dial-out**: the device connects to the collector. That is good for devices behind a NAT, because only the collector needs an open port. The connection (gRPC) can be protected with TLS and certificates.
+
 ### Messages: syslog
 
 ```bars
@@ -466,6 +470,8 @@ If you need the content, you need the packets. A switch sends a frame only to on
 
 **The differences:** RSPAN needs an own VLAN on all switches and trunks between. ERSPAN packs the copies into GRE, so they go through routers, to anywhere. For both: the copies need space on the lines. A full copy of a busy port can fill the trunk. And ERSPAN copies travel **unencrypted**.
 
+In the VLAN of RSPAN, the switches learn **no** MAC addresses. The copies go to all ports of this VLAN. So never put a normal device into it.
+
 A **TAP** is a small box in the cable that copies. It also copies damaged frames, and does not lose any under load.
 
 ### From data to alarms
@@ -482,6 +488,8 @@ There are different kinds of monitoring:
 
 **Baseline:** first you must know what is normal. "80 % load" at 3 at night is strange. At 10 in the morning, it may be normal. Collect for some weeks, then set limits.
 
+**When must you order the bigger line?** The line is at 60 % today, and the traffic grows by 5 % each month. After n months, it is at 60 × 1.05ⁿ. After 6 months, this is about 80 %, the point where you want the new line. If the provider needs 4 months to build it, you must order within the next **2 months**. This kind of planning is called **capacity planning**.
+
 **The average lies.** The graph shows 20 % as an average of five minutes. But for half a second, the line was full, and just then the voice packets were thrown away. This is a **microburst**. You see it in the counter for **output drops**, not in the graph. Measure this port in short steps.
 
 **95th percentile:** many providers bill like this. They take a value every 5 minutes, sort all of the month, throw away the highest 5 %, and the highest one left is the bill. So 36 hours of peaks per month cost nothing.
@@ -491,6 +499,8 @@ There are different kinds of monitoring:
 Why does the provider agree to this? He must keep enough capacity for your **lasting** high use, and exactly this is what you pay. A short peak costs him little.
 
 **What do you watch?** For each device: reachable, CPU, memory, temperature. For each interface: state, load in both directions, **errors and drops**. For the way: latency, jitter, loss. For services: do DNS, DHCP and the web page answer correctly?
+
+**The best question is that of the user.** A program plays a whole task every few minutes: open the shop, log in, put something into the basket, pay with a test card. It measures each step. This is a **synthetic transaction**. It notices that nobody can pay, even if every server says "I am fine".
 
 **Good alarms:**
 
@@ -571,6 +581,8 @@ R1(config)# snmp-server enable traps
   ```
 
   Switch it on, give key number 5, **trust** this number, and use it for this server. Without `trusted-key`, the device does not accept it.
+
+**Only some kinds of traps:** `snmp-server enable traps` without a word behind it switches **all** kinds on. Better choose: `snmp-server enable traps config`, `... envmon` (temperature, fans, power), `... bgp`.
 
 **All devices of a branch have one address?** Behind NAT, the log server sees only the address of the router. Let each device write its name into the message: `logging origin-id hostname`.
 

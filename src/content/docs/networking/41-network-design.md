@@ -172,6 +172,8 @@ flowchart TB
 | **Distribution** | Collects the access switches | **Routing between VLANs**, HSRP, ACLs, summaries |
 | **Core** | Only fast from one to the other | Fast ports, no filters, nothing complicated |
 
+**A video recorder belongs beside its cameras,** at the same site. Otherwise all pictures run day and night over the line between the places, and through the firewall.
+
 **Collapsed core** (two-tier): core and distribution are the same two devices. The right choice for one building.
 
 **Layer 2 or layer 3 to the access?** Traditionally, VLANs go up to the distribution, and spanning tree blocks half of the cables. The modern way: **routing already at the access switch**. No spanning tree between the switches, all cables are used, faults stay on one floor. The price: a VLAN cannot be stretched over several floors.
@@ -241,17 +243,22 @@ Connection to the provider:
 
 **Check that the two lines really are independent.** Two providers often share the same duct in the street. One excavator, and both are gone.
 
+**"The bank always throws me out."** With two internet lines, a router often divides the connections among both. So one user appears with **two** public addresses, and some pages see this as a theft of the login. The cure: each computer always uses the same line (persistence by sender), or a rule sends this traffic over one line.
+
 **What do you demand in writing?** Maps of both ways. Different ducts, different entries into your house, different exchanges. Ask also: does provider B only rent the line of provider A? Put it into the contract, not only into a mail.
+
+**"The page thinks that we are in another country."** After you get new public addresses, the lists of places on the internet may still show the old owner. Your routing is fine. Ask the provider and the makers of these lists to correct it.
 
 ### SD-WAN
 
 Each branch gets a box with several cheap lines. A **controller** gives the rules. The boxes build encrypted tunnels between each other and measure all the time.
 
 - **Application-aware:** voice over the line with the smallest delay, backup over the cheapest.
+- **The same packet twice:** for voice, the box can send each packet over **two** lines. If one is lost, the other one arrives. If both lines lose 1 %, only about 0.01 % are missing (as long as the faults have nothing to do with each other). The price is double the bandwidth.
 - **Zero-touch provisioning:** the box is sent by post, somebody plugs it in, it gets everything itself.
 - **Transport-agnostic:** fibre, DSL, LTE, MPLS: does not matter.
 - **Central policy:** one rule, 200 branches.
-- **Local breakout:** traffic for the cloud goes directly out, not first to headquarters.
+- **Local breakout:** traffic for the cloud goes directly out, not first to headquarters. The box must decide this at the **first** packet, because a running connection cannot change its public address. So it uses lists of the addresses of known services, or remembers the DNS answer that came just before.
 
 Cisco Catalyst SD-WAN has the parts: **Manager** (operation), **Controller** (control plane), **Validator** (lets devices in), **edge** routers.
 

@@ -48,6 +48,8 @@ s -- d
 - **SSH:** you log in over the network. This is the normal way, from any desk.
 - **Web page:** many devices have one, too. Nice for a quick look.
 
+**An industrial switch** hangs in a hall or a street cabinet. It has no fans, a closed case against dust, a rail to clip it on, often a 24 V supply, and stands about -40 to +70 °C. An office switch has fans, needs mains power, and is made for about 0 to 45 °C.
+
 After the login, you see a line that waits for text, as in the Linux terminal. This is called a **command line**, or CLI.
 
 ### Look, then touch
@@ -156,6 +158,8 @@ The data sheet is measured with large packets. Voice, DNS and attacks use small 
 
 **When the control plane restarts:** normally the neighbours notice the silence and remove all routes through this router. With **graceful restart**, they are told: "I will be back soon." They keep the routes for a while, and the data plane goes on forwarding.
 
+**A trap with BFD:** if BFD runs in the same processor that restarts, it reports "the way is dead" at once, and the neighbour removes the routes after all. Then let BFD run in hardware, or give it longer times.
+
 ## In depth
 
 ### Getting in
@@ -172,6 +176,8 @@ The data sheet is measured with large packets. Voice, DNS and attacks use small 
 **The web page of a Cisco device:** switch the unencrypted one off with `no ip http server`. If you need a web page at all: `ip http secure-server` (HTTPS), and `ip http authentication local` (users from the local list).
 
 **"9600 8N1" in plain words:** 9600 signals per second (**baud**), 8 bits per character, no check bit (**parity**), and a pause of one bit after each character (**stop bit**). Both sides must agree, otherwise you see strange characters. A program for it: PuTTY on Windows (choose "Serial" and the COM port), `screen /dev/ttyUSB0 9600` on Linux, and on macOS the same with another device name.
+
+**Which COM number do you type into the terminal program?** On Windows, open the **Device Manager**, *Ports (COM & LPT)*. There stands for example `USB Serial Port (COM4)`. If nothing is there, the driver of the cable is missing.
 
 **In-band** means that you manage the device over the same network that it serves. If you break the network, you lock yourself out. **Out-of-band** means a separate way: a management port in an own network, or a **console server** with an own mobile line. Data centres always have out-of-band management. A **jump box** (bastion host) is a server that you must log in to first. Only it may reach the management addresses. A hardware controller for Wi-Fi has a **service port** for this purpose.
 
@@ -191,7 +197,7 @@ The command line has levels. You can see in the prompt where you are:
 
 Three habits make you fast:
 
-- **`?`** shows what may come next. `show ip ?` lists all words that fit. Use it instead of learning everything by heart.
+- **`?`** shows what may come next. `show ip ?` lists all words that fit. **The space counts:** `show i?` without a space lists all words that **begin** with i, and `show ip ?` with a space lists what may come **next**. Use it instead of learning everything by heart.
 - **Tab** completes a word.
 - **`--More--`** at the bottom: the text is longer than the screen. **Space** = next page, **Enter** = next line, **q** = stop. `terminal length 0` switches these stops off for this session. Useful when a script or your terminal program should record a whole configuration.
 - **Abbreviations** are allowed if they are unique: `conf t`, `sh ip int br`, `int g0/1`.
@@ -366,6 +372,8 @@ a>b "I am sw1, port 24"
 - **LLDP** (Link Layer Discovery Protocol, 802.1AB) is the standard for all makers.
 - **CDP** (Cisco Discovery Protocol) is from Cisco, does the same, and is on by default. It sends every 60 seconds and remembers for 180.
 
+**Several CDP neighbours on one port?** A cable has only one other end. So something stands in between that does not understand CDP and passes the messages on to all its ports: an unmanaged switch, or a line of a provider.
+
 **LLDP-MED** is the extension for telephones: the switch tells the phone its voice VLAN and QoS values, and both agree on power. Many phones of other makers do not understand CDP. If only CDP runs, they land in the network of the PCs. On Cisco, `lldp run` switches LLDP on.
 
 In the lab, a program `lldpd` runs on both routers:
@@ -483,6 +491,14 @@ R1# copy running-config startup-config
 | `exec-timeout 10 0` | Log out after 10 minutes and 0 seconds without a key. `0 0` means never: nice in a lab, dangerous in production |
 | `logging synchronous` | Messages do not tear apart the line that you type |
 
+**The keys are not in the text of the configuration.** After you replace a switch, make them again with `crypto key generate rsa`. The SSH programs of your colleagues will then warn of a changed key, and this one time, the warning is expected.
+
+**What else does an old configuration not bring to a new device?** Certificates and licences. Port names that are different on the new model, and each line that uses them. Commands that have changed. And remember: the ports of a new router are switched off (`no shutdown`), and its MAC address is new.
+
+**A dead switch, step by step:** (1) Photograph or label the cables. (2) The new one gets the same software version. (3) Load the saved configuration, and correct the port names. (4) VLANs, keys, licences. (5) Connect the uplink and test it. (6) Now the other cables. (7) Save, and write it down.
+
+**What must never stand in the banner?** Everybody can read it **before** the login. So no name of the device, no model or version, no addresses, no names of people, no password. And no "Welcome": write that only authorised people may enter.
+
 **On the console, `password` alone does nothing.** You need two commands: `password X` sets the password, and **`login`** makes the device ask for it. (On the vty lines, `login` is already set by default.)
 
 ```text
@@ -510,6 +526,18 @@ And level **0**? Almost nothing: `enable`, `disable`, `exit`, `help`, `logout`.
 **All lines busy?** A device has only a limited number of `vty` lines. Use a shorter `exec-timeout`, configure more lines, and reserve the last one with a strict access list for emergencies.
 
 **Rights between 1 and 15.** `privilege exec level 5 clear counters` gives one command to level 5, and `username anna privilege 5 secret ...` creates such a user. Higher levels contain all lower ones, so this is coarse. More exact are **views** (`parser view`) with a list of commands. With many devices, TACACS+ decides about each command.
+
+**A script logs in with a key instead of a password** (typical form, not run by us):
+
+```text
+R1(config)# ip ssh pubkey-chain
+R1(conf-ssh-pubkey)# username netbot
+R1(conf-ssh-pubkey-user)# key-string
+R1(conf-ssh-pubkey-data)# AAAAB3NzaC1yc2E...
+R1(conf-ssh-pubkey-data)# exit
+```
+
+The **public** key goes into the router. The private one never leaves the server. Give the user `netbot` only the rights that it needs, let it in only from the address of this server (access list at the `vty` lines), and use an own key for each system.
 
 **SSH warnings that you must understand:**
 
@@ -573,6 +601,8 @@ R1(config)# aaa accounting commands 15 default start-stop group tacacs+
 | `start-stop` | A record at the beginning and at the end |
 | `default` | The list for all lines. A list with an own name, such as `MAIN`, counts only where a line says `login authentication MAIN` |
 
+**Who was logged in, and how long?** `aaa accounting exec default start-stop group tacacs+` writes down the beginning and the end of each session.
+
 The console does not check this level, unless you also type the global command `aaa authorization console`.
 
 **`local` at the end** is asked only if the server does **not answer**. If it answers "no", it remains no.
@@ -623,11 +653,17 @@ The words after `default` are tried in order: first TACACS+. `local` is used onl
 | Configuration from another mode | `do show ip route` |
 | Delete the saved configuration | `write erase`, on switches also `delete flash:vlan.dat` (the VLANs are stored there, and an old switch would bring them into your network). Then `reload`, and do not save when it asks |
 
+**From a USB stick:** `show file systems` tells you its name, for example `usbflash0:` or `usb0:`. Then `dir usbflash0:`, `copy usbflash0:NAME.bin flash:`, and compare with `verify /md5 flash:NAME.bin`.
+
 **Why did it restart?** `show version` has the line `Last reload reason`. `PowerOn`: the power was gone and came back. `Reload Command`: somebody did it. A text with an error or crash: the software. If the uptime is short, the device itself was away, and not only the line. Then look at the plug, the UPS and the uptime of the neighbours.
+
+**The free memory falls evenly, day by day, without more traffic?** This is a **memory leak**: a program takes memory and does not give it back. Save `show processes memory sorted` several times, and `show tech-support` for the maker. Plan a restart now, before the device chooses the moment itself. The real cure is a corrected version.
 
 **Several lines with `boot system`** are tried from top to bottom. If the first file is missing, the next one is taken. If none fits, the device takes the first image that it finds in the flash. Check with `show boot` **before** the restart.
 
 **The filters behind `|`:** `section ospf` shows the whole block, `include WORD` only lines with the word, `exclude WORD` only lines **without** it (`show ip interface brief | exclude unassigned`), and `begin WORD` everything from the first hit on.
+
+**Search for two words at once:** a second `|` means "or": `show interfaces | include line protocol|CRC`. Capital and small letters count here.
 
 **Newer devices with IOS XE** have two ways to start. **Bundle mode:** one `.bin` file, as above. **Install mode** (recommended): the image is unpacked into packages, and the device starts from `packages.conf`. One command does everything: `install add file flash:NAME.bin activate commit` (unpack, restart with it, make it permanent). If you `activate` without `commit`, the device goes back to the old version by itself when a timer runs out: a safety net. How long? Cisco writes 120 minutes for its Catalyst 8000 routers, other platforms use other times. `show install summary` shows the timer. So always commit after your test. After the commit, `install rollback` helps, as long as the old files are there.
 
@@ -842,7 +878,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Not saving.** Or the opposite: saving a change before it is tested.
 - **Changing the port that carries your own connection** without a safety net.
-- **Pasting 200 lines at once.** One line fails, the rest goes to the wrong place. Paste in small blocks, and read the answers.
+- **Pasting 200 lines at once.** One line fails, the rest goes to the wrong place. Paste in small blocks, and read the answers. Over the console, characters even get lost, because the device cannot read as fast as you paste. Set a delay per line in the terminal program, or copy the text as a file into the flash and load it from there.
 - **`debug` on a busy device.** `debug` prints a live message for every event. It can overload the control plane. Switch it off with `undebug all`.
 - **Telnet and SNMP with "public",** still switched on from the first day.
 - **No description, no documentation.**

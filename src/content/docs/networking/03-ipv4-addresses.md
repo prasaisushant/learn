@@ -335,6 +335,8 @@ A home router has both: a private one inside, a public one outside. It replaces 
 | `224.0.0.0/4` | **Multicast** | Groups, 224 to 239 |
 | `240.0.0.0/4` | Reserved | Not usable |
 
+**A Windows PC talks all the time to 239.255.255.250, port UDP 1900?** This is **SSDP**, a part of UPnP: the PC looks for devices such as printers and TVs. It is normal noise.
+
 **Two details for later:**
 
 - A **directed broadcast** goes to the last address of a *foreign* network, for example 192.168.7.255. Routers could carry it there, and all hosts would answer at once. Attackers used this for the **Smurf attack**: a ping to such an address, with the address of the **victim** as the sender. Hundreds of hosts answer, all to the victim, who never asked. One small packet becomes a flood. So routers today drop it at the last step (Cisco: `no ip directed-broadcast`, the normal setting).
@@ -403,6 +405,8 @@ sudo ip route replace default via 192.168.50.1    # set the gateway
 
 `dev` means device, `via` the next router. `replace` sets the route, whether there was one or not. For permanent settings, Ubuntu uses Netplan: see [Permanent configuration](/linux/11-networking/#permanent-configuration-on-ubuntu).
 
+**Two addresses on one card: which one is the sender?** `ip route get 1.1.1.1` shows it behind `src`. Test the other one with `ping -I 10.1.0.6 1.1.1.1` or `curl --interface 10.1.0.6 http://...`. To fix it for a route: `sudo ip route replace default via 10.1.0.1 src 10.1.0.6`.
+
 A complete small Netplan file, `/etc/netplan/50-static.yaml`, for a fixed address:
 
 ```yaml
@@ -420,6 +424,8 @@ network:
 ```
 
 `dhcp4: false`: do not ask for an address. `addresses`: own address with prefix. `to: default, via`: the gateway. `nameservers`: the DNS server. `sudo netplan try` tests it and goes back by itself after 120 seconds if you do not confirm, which saves you when you lock yourself out. `sudo netplan apply` makes it active at once.
+
+**Why does the card have such a strange name?** `enp3s0` tells its place in the computer: `en` = Ethernet, `p3` = bus 3, `s0` = slot 0. So if you put the card into another slot, it gets another name. Then the Netplan file fits no card any more, and the computer has no network. Change the name in the file. Or let Netplan look for the MAC address: `match:` with `macaddress:`, and `set-name:` for a fixed name.
 
 Ask Linux for its decision:
 
@@ -445,6 +451,12 @@ The first line has **no `via`**: direct. The second says `via 192.168.50.1`: to 
 | Routing table | `route print` |
 | Set a fixed address | `New-NetIPAddress -InterfaceAlias "Ethernet" -IPAddress 192.168.50.10 -PrefixLength 24 -DefaultGateway 192.168.50.1` |
 | Set the DNS server | `Set-DnsClientServerAddress -InterfaceAlias "Ethernet" -ServerAddresses 192.168.50.1` |
+
+**Three things about `/release` and `/renew`:**
+
+- `/renew` works only on a card that uses DHCP (`DHCP Enabled: Yes` in `ipconfig /all`). It never changes an address that somebody typed in.
+- Do you work on this PC **from a distance**? Then never type `ipconfig /release` alone. The address is gone, and so are you.
+- In one line, it works: `ipconfig /release & ipconfig /renew`. The PC does the second part without you.
 
 With the mouse: Settings, then Network & internet, then your connection, then "IP assignment: Edit". Windows often asks for the **subnet mask** or the **prefix length**. `255.255.255.0` and `24` mean the same.
 
@@ -486,6 +498,10 @@ Ethernet adapter Ethernet:
 
 **Going back from a fixed address to DHCP?** Windows keeps two separate switches: one for the IP address, one for the DNS server. Set **both** to automatic. Otherwise the PC gets a new address, but still asks the old DNS server.
 
+**The fast way to the old window:** `Win`+`R`, then `ncpa.cpl`. It opens *Network Connections*, with all adapters: switch them on and off, or open their properties.
+
+**Or by command,** as administrator: `netsh interface ip set address "Ethernet" dhcp` for the address, and `netsh interface ip set dns "Ethernet" dhcp` for the DNS server. `"Ethernet"` is the name of the adapter.
+
 **Read the message of the adapter, it already names the layer:**
 
 | Windows shows | Meaning | Next step |
@@ -507,6 +523,10 @@ Ethernet adapter Ethernet:
 
 **A laptop that travels between DHCP and a fixed network:** in the properties of IPv4 there is a second tab, **Alternate Configuration**. The adapter stays on DHCP. Only if **no** DHCP server answers, Windows takes the fixed values from this tab instead of an address from 169.254.0.0/16 (APIPA).
 
+**No IPv4 address at all, not even 169.254?** Look into the properties of the adapter. There is a list with boxes, and `Internet Protocol Version 4 (TCP/IPv4)` may be **unticked**. Then the PC speaks only IPv6.
+
+**Phones are different from Windows here.** A phone keeps the address settings for **each Wi-Fi name** separately. A fixed address that you type at a Windows adapter counts in **every** network.
+
 ### Look and set: macOS
 
 | Task | Terminal |
@@ -517,6 +537,8 @@ Ethernet adapter Ethernet:
 | Names of the network services | `networksetup -listallnetworkservices` |
 | Fixed address | `networksetup -setmanual "Wi-Fi" 192.168.50.10 255.255.255.0 192.168.50.1` |
 | Back to DHCP | `networksetup -setdhcp "Wi-Fi"` |
+
+**Which card is `en0`?** `networksetup -listallhardwareports` lists all ports of the Mac, each with its device name and MAC address.
 
 **Cable and Wi-Fi at the same time on a Mac:** macOS uses the first *working* connection in its **service order**. If the Mac takes the slow Wi-Fi although the cable is in, put Ethernet at the top: *System Settings*, *Network*, the button with the three dots, *Set Service Order*. In the terminal, `networksetup -listnetworkserviceorder` shows the list and `networksetup -ordernetworkservices` followed by all names in the new order changes it. (Not run by us.)
 
@@ -776,6 +798,8 @@ sudo nmcli connection up NAME
 - [RFC 1918: private addresses](https://www.rfc-editor.org/rfc/rfc1918), [RFC 3927: link-local](https://www.rfc-editor.org/rfc/rfc3927), [RFC 6598: 100.64.0.0/10](https://www.rfc-editor.org/rfc/rfc6598), [RFC 5737: documentation](https://www.rfc-editor.org/rfc/rfc5737)
 - [IANA: special-purpose addresses](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml)
 - Microsoft: [`ipconfig`](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ipconfig), [`New-NetIPAddress`](https://learn.microsoft.com/en-us/powershell/module/nettcpip/new-netipaddress)
+
+**`unmanaged` in `nmcli device`?** NetworkManager does not touch this card, because something else controls it: systemd-networkd, the old file `/etc/network/interfaces`, or a line that excludes it. Decide for **one** of them and remove the other. Then `sudo nmcli device set enp3s0 managed yes`, and switch the connection on.
 
 ```next
 You can read an address, a mask and a gateway, and you solved a fault that looks like magic.

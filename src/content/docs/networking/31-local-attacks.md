@@ -150,6 +150,8 @@ ARP asks: "Who has 10.1.0.80?" Everybody may answer, and even without a question
 
 **The word spoofing** means: to fake who you are. You can fake a MAC address, an IP address, an ARP answer, a DNS answer, the sender of a mail, the number of a phone call, or the name of a Wi-Fi.
 
+**Windows helps the liar.** If the DNS does not know a name, a PC may shout the question into the local network, by **LLMNR** or **NetBIOS**: "Who is `filesrv1`?" An attacker answers "that is me", and the PC sends its login data (as an NTLM hash). The attacker guesses the password from it at home, or passes the login on at once. Switch both off by group policy, and require SMB signing.
+
 Before and after, in the lab:
 
 ```console
@@ -209,6 +211,8 @@ $ sudo ip netns exec attacker tcpdump -ni eth0 -c 3 host 10.1.0.80 and tcp
 - **Rogue DHCP server:** a second server answers faster and gives out a wrong gateway or a wrong DNS server. Often it is not even an attack but a home router that somebody brought along.
 - **DHCP starvation:** ask with thousands of invented MAC addresses until the pool is empty. Then come with an own server.
 
+**Office PCs suddenly have addresses like 192.168.137.x?** Then a **Windows PC** gives them out. Somebody switched on the mobile hotspot or *Internet Connection Sharing* there. This PC is now a DHCP server with the address 192.168.137.1.
+
 **What helps: DHCP snooping.**
 
 The same with IPv6: **false router advertisements**. One packet is enough, and all computers take the attacker as the gateway, even in networks where nobody uses IPv6 on purpose. **What helps: RA guard.**
@@ -249,10 +253,12 @@ The cheapest attack needs no technology. Exams ask for the names:
 | **Watering hole** | The attacker does not come to you. He infects a web site that you visit anyway, for example that of your trade association, and waits there |
 | **QR code phishing** (*quishing*) | A QR code on a poster, in a mail or glued over the real one leads to a false login page. The code **hides the address**. So look at the address that the phone shows, do not log in there, open the known page by hand, and report it |
 | **Shoulder surfing** | Look over the shoulder at the password |
-| **Dumpster diving** | Search the rubbish for papers |
+| **Dumpster diving** | Search the rubbish for papers. Against this and against curious visitors: a shredder, and a **clean desk**: no papers, passwords or badges lying around |
 | **Tailgating** | Go through the door behind somebody. (Piggybacking: with his consent) |
 | **Baiting** | An infected USB stick lies in the car park, "Salaries 2026" is written on it. Somebody plugs it in out of curiosity. Give it to IT, never plug it in |
 | **Impersonation** | "I am from IT" |
+
+**"Your PC has 5 viruses! Call this number!"** A web page with a loud warning is called **scareware**, and behind the number sits a false **tech support**. The page knows nothing about your PC. Do not call. Close the browser, if necessary with the Task Manager, and do not restore the old tabs. Then run a normal scan.
 
 **How they get you:** hurry ("in ten minutes your account is closed"), fear, authority ("I am the director"), or your wish to help. When you feel one of these, **stop**. The answer is always the same: hang up, call back with a number that you **already know**, never read out a code, and report it.
 
@@ -279,6 +285,8 @@ interface GigabitEthernet0/5
 | `maximum 2` | At most two MAC addresses (phone and pc). Default: 1 |
 | `mac-address sticky` | Learn the first ones and write them into the configuration |
 | `violation ...` | What happens to the third one |
+
+**A PC moves to another desk, and the new port closes.** With `sticky`, its MAC address is still bound to the **old** port. If a secured address appears at another secured port of the same VLAN, that is a violation, even if there is room. Delete it at the old port: `clear port-security sticky interface Gi1/0/3`. Then `shutdown` and `no shutdown` at the new one.
 
 Without the line `switchport port-security` alone, IOS accepts the others without complaint, and **nothing is protected**. So always check `Port Security : Enabled`. (And without `switchport mode access`, a dynamic port refuses port security.)
 
@@ -316,6 +324,8 @@ The switch divides its ports:
 - **Untrusted:** all others. Offers from a server are thrown away here.
 
 It also writes a book: which MAC got which address, at which port, in which VLAN. This **binding table** is the base for the next two protections.
+
+**`trust` at the port of a user is wrong twice.** The switch writes only clients at **untrusted** ports into the book. So this PC is missing there, and DAI later throws its ARP away. And a false DHCP server at this port would be allowed.
 
 ```text
 ip dhcp snooping
@@ -369,6 +379,10 @@ ip arp inspection filter STATIC vlan 10
 ```
 
 `show ip arp inspection` counts forwarded and dropped packets. DAI has a speed limit, too: 15 ARP packets per second on untrusted ports. Above that: err-disabled (`errdisable recovery cause arp-inspection`).
+
+`show ip arp inspection interfaces` shows for each port whether DAI trusts it, and its limit.
+
+**The limit and the cable between two switches:** many PCs send ARP through it, so 15 per second is soon too little. If both switches run DAI, trust this cable. If the other one cannot do DAI, leave it untrusted and raise the limit: `ip arp inspection limit rate 100`.
 
 **IP source guard** (`ip verify source` on the port) does the same for all IP packets: only the address from the book may send.
 
@@ -447,11 +461,19 @@ sequenceDiagram
 | **Authenticator** | Switch, access point | The doorman. Does not decide anything himself, only passes it on. Until then, only **EAPOL** (EAP over LAN) goes through the port: directly in Ethernet frames, because the pc has no IP address yet |
 | **Authentication server** | RADIUS server | Decides, and can give a VLAN or an access list |
 
+**Wi-Fi login works, but the wall socket does not?** On Windows, 802.1X for the cable needs the service **Wired AutoConfig** (`dot3svc`). It does not start by itself. Switch it on by group policy. The Wi-Fi uses another service, so it works without it.
+
 **The four messages of RADIUS:** **Access-Request** (may this person come in?), **Access-Accept** (yes), **Access-Reject** (no), and **Access-Challenge** (I need one more answer, for example a code).
 
 **A limit of 802.1X:** the doorman looks only at the login. Afterwards, the port accepts every frame with this MAC address. A small box between PC and wall can use this. **MACsec** closes the gap: it takes keys from the login and then signs and encrypts every single frame. Signs of such a box: the link was down for a moment, or this "PC" suddenly scans the network.
 
 **EAP** (Extensible Authentication Protocol) is an envelope for different proofs: **EAP-TLS** (certificates on both sides, the best), **PEAP** and **EAP-TTLS** (password in a TLS tunnel). With PEAP, the client **must** check the certificate of the server, otherwise the evil twin collects the passwords.
+
+**The certificate of the laptop has expired.** Now it cannot get into the network. But the new certificate is inside the network. So renew some weeks before the end, and have a small VLAN for such devices that reaches only the CA.
+
+**Has somebody copied a certificate?** The log of the RADIUS server shows it: the same name comes with a second MAC address, or at two places at once.
+
+**Guests from another university (eduroam).** The name is `anna@uni-a.example`. The part behind the `@` is the **realm**. The RADIUS server of the visited place does not know Anna. It passes the question on to the server of her home (**RADIUS proxy**). The TLS tunnel of EAP ends only there. So the visited place never sees the password.
 
 **A new user cannot log in at a laptop with 802.1X.** Before the login, the port is closed. So Windows cannot ask the domain controller whether the password is right. Somebody who was there before gets in, because the laptop remembers him. The cure: the **computer** logs in first with its own certificate (machine authentication), and the user afterwards.
 
@@ -472,7 +494,7 @@ Devices that cannot do it (printers) come in by **MAB**: MAC authentication bypa
 | **multi-auth** | Several devices, each must log in |
 | **multi-host** | The first one logs in, and **everybody behind it** gets in for free. The weak one |
 
-A detail with IP phones: the PC is pulled out of the phone, but the cable between phone and switch stays up. So how does the switch notice? A good phone tells it. Otherwise, let the session end after some silent minutes, or let it log in again regularly.
+A detail with IP phones: the PC is pulled out of the phone, but the cable between phone and switch stays up. So how does the switch notice? A good phone tells it, by a CDP message or by a logoff that it sends in the name of the PC. Otherwise, let the session end after some silent minutes, or let it log in again regularly.
 
 ```text
 aaa new-model
@@ -589,6 +611,8 @@ Anna moves from sales to accounting: change **one** role, and no old right is le
 
 **Rights that pile up** have a name: **privilege creep**. Somebody changes the department three times and keeps all keys. Two things help: when a person moves, take the old role away on the **same day**, and let every manager check the lists of rights regularly.
 
+**Do not mix it up with privilege escalation.** Here, an attacker has a normal account and uses a hole or a wrong setting to become **administrator**. The cures are updates and few rights for each program.
+
 **LDAP as a login:** the application takes your name and password and tries to log in at the directory with them (this is called a *bind*). It works: you are in. The disadvantage: the application **sees your password**.
 
 **Kerberos** (Windows domains) is like a fair. At the entrance you show your ID **once** and get a wristband. With the wristband you get a ticket for each ride. The ride never sees your ID.
@@ -608,6 +632,8 @@ sequenceDiagram
 
 **KDC** = key distribution center. **TGT** = ticket-granting ticket. The file server can open the ticket with its own key, so it knows that the KDC made it. **The password never goes to the file server.** Port 88, and the clocks must agree to 5 minutes.
 
+**By name, not by address.** A ticket is made for the **name** of a service, such as `cifs/fs1.corp.example` (**SPN**, service principal name). If you type `\\10.1.5.20`, there is normally no ticket, and Windows takes the older NTLM. If the company has switched NTLM off, the access fails. So always use the name.
+
 **SAML** does something similar for web pages of **other** companies:
 
 ```mermaid
@@ -624,6 +650,10 @@ sequenceDiagram
 ```
 
 **SP** = service provider, the application. **IdP** = identity provider, who knows the people. The signed letter is called an **assertion**, in XML. The application never sees the password. So if it is broken into, no company passwords are stolen.
+
+If one company trusts the logins of another one in this way, the word is **federation**.
+
+**All cloud applications refuse the login on the same day?** The application checks the signature with the **certificate of your login page**, and it has a stored copy. If you renew this certificate, you must bring the new one into **every** application. Otherwise they say `invalid signature`.
 
 | Word | For what |
 | --- | --- |
@@ -800,7 +830,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Order of introduction:** first snooping only watching for some weeks, build the table, then DAI. 802.1X in steps: (1) *monitor mode*: open, only logging; (2) make the list of devices for MAB; (3) a small test group; (4) *low-impact mode*: open, but a list allows only the necessary things before the login; (5) *closed mode*, floor by floor.
-- **Clouds and virtualization:** the platform checks source addresses. In VMware: "forged transmits" and "promiscuous mode" on "reject".
+- **Clouds and virtualization:** the platform checks source addresses. A virtual switch throws away frames with a MAC address that does not belong to the network card of the machine. Machines with a **virtual** MAC (VRRP, a pair of firewalls) need an exception, only for their own port group. In VMware: "forged transmits" and "promiscuous mode" on "reject".
 - **Containers** in the same bridge network of Docker can attack each other in this way. Take away the right `NET_RAW`.
 - **Private VLANs / client isolation:** devices in the same network may only talk to the gateway. Standard in hotels.
 

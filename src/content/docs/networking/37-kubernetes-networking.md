@@ -168,6 +168,8 @@ A namespace is good for more than names: you can give rights per namespace (**RB
 
 If the office is closed for an hour, the machines in the workshop go on running. Only nobody takes new orders.
 
+**One year after the installation, `kubectl` suddenly says `certificate has expired`.** With **kubeadm**, the certificates of the control plane and of the administrator are valid for one year. An upgrade of the cluster renews them. Whoever never upgrades falls into this hole. `kubeadm certs check-expiration` shows the dates, and `kubeadm certs renew all` renews them. Then restart the parts of the control plane, and copy the new `admin.conf`.
+
 They must not overlap, neither with each other nor with your company. You choose the ranges **at the installation**. Later it is very hard. With k3s:
 
 ```bash
@@ -392,6 +394,8 @@ With a **StatefulSet** (a Deployment for databases) and a headless Service, each
 
 `externalTrafficPolicy: Local`: a node gives requests only to its own pods. Advantage: the application sees the real address of the client. With `Cluster` (default), it often sees the address of a node. The price: a node **without** such a pod does not answer at all (the load balancer must notice this with its health check), and the load is less even.
 
+**Why the address of a node?** With `Cluster`, the node that gets the request may pass it to a pod on **another** node. The answer must come back over the first one. So this one writes its own address as the sender (source NAT). With `Local`, there is no second step, so no NAT.
+
 ### DNS
 
 ```console
@@ -470,6 +474,8 @@ spec:
 ```
 
 "To the pods `app: web`, only pods `app: client` may come, on TCP 8080."
+
+**A pod without a network of its own:** with `hostNetwork: true`, a pod uses the address and the ports of the **node**. So each port exists only once per node, and a second pod with the same port stays `Pending`. And be careful: such a pod sees the traffic of the node, reaches services that listen only on its `127.0.0.1`, and NetworkPolicies usually do not count for it.
 
 Four rules to understand them:
 

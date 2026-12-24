@@ -368,6 +368,8 @@ Other ways to bring a new version:
 | **Blue/green** | A complete second set. Switch over at once, and back at once if needed |
 | **Canary** | 5 % of the visitors get the new one. Watch the errors, then more |
 
+**Do not forget the database.** During such a change, the old and the new version work with the **same** database. So a change of its tables must fit **both**. For example, first only add the new column, and remove the old one only weeks later. Otherwise the old version fails, and you cannot go back.
+
 ### TLS
 
 - **Termination:** the balancer has the certificate. Behind it, http or new TLS.
@@ -388,6 +390,8 @@ It is now the single point of failure. So two of them:
 
 - **Active-passive:** both share the VIP with VRRP (`keepalived`), as on the page [Gateway redundancy](/networking/16-gateway-redundancy/). The health check there must test HAProxy and not only the machine.
 - **Active-active:** both have an own address, DNS gives out both. Or the router spreads the traffic over many with ECMP and BGP.
+
+**A third balancer joins, and connections break?** The router now divides the traffic by three and not by two. So some running connections land at a balancer that does not know them. Cures: a router with *resilient hashing*, which moves as few connections as possible. The same **consistent hash** on all balancers, so that each one picks the same server. Or balancers that share their tables.
 
 ### Around the world
 
@@ -411,7 +415,11 @@ It is now the single point of failure. So two of them:
 
 **Hide the real server.** The CDN catches attacks only if they go **through** it. Attackers search for the address of your real server (**origin**): in old DNS records, in other names of the domain, in mail headers, in certificate logs. So: a **new address** after moving to the CDN, and a firewall that lets in only the addresses of the CDN. Better still, a proof with a certificate (mTLS), or a tunnel from inside to outside.
 
+**A link that works only for a while: the signed URL.** The film is only for paying customers, but it lies at the CDN. The application makes a link with an **end time** and a **signature** over path and time. The CDN checks both. Whoever changes the time in the link destroys the signature.
+
 **The stampede:** the front page runs out in the cache, and in this second 5000 requests go to your server together. Remedies: only **one** request fetches it and the others wait (*request collapsing*). Or the old copy is still given while the new one comes (`stale-while-revalidate`). Or the lifetimes differ a little at random.
+
+**And if your server is dead?** `stale-if-error=86400` allows the cache to give out the old copy for one more day if the origin answers with errors. Without it, the visitors see an error as soon as `max-age` is over. (`stale-while-revalidate` hides only the short pause while a new copy is fetched.)
 
 ## Worked example
 

@@ -164,7 +164,7 @@ The rule of the room has a name: **CSMA/CA**, carrier sense multiple access with
 1. **Listen.** Is the channel free?
 2. **Wait** a short random time (**backoff**), so that not all start at once.
 3. **Send.**
-4. The receiver **confirms every single frame** (ACK). No ACK: it was lost, so send again.
+4. The receiver **confirms every frame that was sent to it alone** (ACK). (A broadcast or multicast frame goes to many. Nobody confirms it, and nobody repeats it.) No ACK: it was lost, so send again.
 
 **Three classes of frames.** Exams ask for these words:
 
@@ -195,6 +195,8 @@ Radio waves have a **frequency**: how often they swing per second, in hertz. 2.4
 
 Metal and water stop radio. A lift, a filled bookshelf, a fish tank or a crowd of people (who are mostly water) all make shadows.
 
+**Where does the access point hang?** Below the ceiling, not above it. A metal ceiling or a metal cabinet keeps the radio inside, like a cage. If the box must be hidden, use **external antennas** below the panels, or a panel of plastic under it, which lets radio through.
+
 **Five things that happen to waves** (exams ask for the names):
 
 | Name | What happens | Example |
@@ -204,6 +206,8 @@ Metal and water stop radio. A lift, a filled bookshelf, a fish tank or a crowd o
 | **Refraction** | It bends when it enters another material | Glass, water |
 | **Diffraction** | It bends around an edge | Corner of a house, a pillar |
 | **Scattering** | It breaks into many directions | Leaves, dust, rough walls |
+
+**Which wall is the worst?** At 5 GHz, from light to heavy: **plasterboard** (a few dB), **brick**, then **reinforced concrete**, which takes by far the most, also because of the steel in it. Behind such a wall, plan an own access point in the room.
 
 **Multipath:** through reflections, several copies of the signal arrive, each a little later. Old Wi-Fi (a, b, g) suffered from this. Since 802.11n, several antennas (**MIMO**) even use the different ways to send more data.
 
@@ -220,12 +224,16 @@ channel  1    2    3    4    5    6    7    8    9    10   11
 
 **Among channels 1 to 11, only 1, 6 and 11 do not touch each other.** Use only these three. A "clever" channel 3 disturbs both 1 and 6, and is disturbed by both. (Europe has 13 channels, the USA normally 11, and channel 14 is only for old devices in Japan. Some European plans use 1, 5, 9, 13. But 1, 6, 11 is still the safe choice, because the neighbours use it too. The country decides which channels and which power are allowed: the **regulatory domain**. A wrong country code breaks the law, and visitors may not see your network.)
 
+**The access point must fit the country, too.** The hardware is built for one region (**regulatory domain**). If the controller is set to another country, the radios stay off, and the log says `regulatory domain mismatch` or similar. Exchange the access point. Never set a wrong country, because it is against the law there.
+
 **These bands are unlicensed.** Nobody needs a personal permission to send there. The price: you share the air with all neighbours, and nobody protects you from them. The rules for power and channels are still valid.
 
 Two kinds of disturbance:
 
 - **Same channel** (co-channel): both hear each other and take turns. Everybody gets less, but nothing breaks.
 - **Overlapping channel** (adjacent): both do not understand each other and talk at the same time. Frames are lost. This is worse.
+
+**Think in three dimensions.** Radio also goes through floors and ceilings. So the access point on the floor above should not have the same channel as the one directly below it. Shift the channel plan by one from floor to floor.
 
 **Channel width.** You can join channels: 20, 40, 80, 160 and, with Wi-Fi 7, 320 MHz. Twice the width is about twice the speed, but half as many separate channels are left. In 2.4 GHz always use **20**. In an office with many access points, use 20 or 40 in 5 GHz. At home, 80 is fine. Each doubling also collects twice the noise (3 dB), so the range gets shorter.
 
@@ -243,6 +251,8 @@ The numbers go up in steps of 4 for 20 MHz: 36, 40, 44, 48.
 
 **DFS** (dynamic frequency selection): channels 52 to 144 are also used by weather and aircraft radar. The access point must listen before it uses them, and must leave at once when it hears radar. For users, it looks like a sudden short loss of Wi-Fi. **TPC** (transmit power control): the devices use only as much power as they need. Both rules come from the standard **802.11h**.
 
+**6 GHz has rules for the place.** The common devices are **low power indoor** (LPI): they may be used only **inside** buildings, because radio links of others already use this band. Outside, only device classes that are allowed there may send. For a garden or yard, take weatherproof access points, and channels that your country allows outside.
+
 ### Generations
 
 | Name | Standard | Bands | Highest speed on paper | Remark |
@@ -256,6 +266,16 @@ The numbers go up in steps of 4 for 20 MHz: 36, 40, 44, 48.
 | **Wi-Fi 7** | 802.11be | 2.4, 5 and 6 | 46 Gbit/s | Uses several bands at once (MLO), 320 MHz |
 
 The speed on paper is for one perfect device with many antennas. In reality, expect **about half of the connected rate**, shared by all. A laptop near a Wi-Fi 6 access point often gets 600 to 900 Mbit/s.
+
+**Where does the higher speed come from?** One part is **QAM**: how many bits fit into one signal.
+
+| Wi-Fi | QAM | Bits per symbol |
+| --- | --- | --- |
+| 5 (ac) | 256 | 8 |
+| 6 (ax) | 1024 | 10, that is 25 % more |
+| 7 (be) | 4096 | 12 |
+
+The more steps, the closer they lie together, and the less noise is allowed. 1024-QAM needs an SNR of about 35 dB. So you get it only near the access point.
 
 **MIMO:** several antennas send several streams at the same time. **MU-MIMO:** to several devices at once. **OFDMA** divides one transmission into parts for many small messages, like one truck with parcels for twenty houses instead of twenty trips.
 
@@ -281,6 +301,8 @@ Two bands at once bring three things: more **speed** (both are added), less **wa
 
 **Why does a Wi-Fi frame carry three addresses?** On the cable, two are enough. In the air, a frame from your laptop to a server needs: the **receiver** in the air (the access point, its BSSID), the **sender** (the laptop) and the **final target** (the server). The access point receives the frame, but it is not the target. On the cable, it then sends a normal frame from laptop to server.
 
+The access point changes only the **frame**, from Wi-Fi to Ethernet. The IP packet inside stays the same, with its addresses and its TTL.
+
 **Hidden SSID:** the access point does not announce its name. This is no protection. Every device that connects says the name aloud, and laptops ask for it everywhere.
 
 ### Kinds of networks
@@ -293,7 +315,11 @@ Two bands at once bring three things: more **speed** (both are added), less **wa
 | **Mesh** | Access points pass the data on by radio, where no cable can be laid. Only some have a cable. If the way to the next access point (**backhaul**) uses the same radio as the devices, everything is sent twice, and about half of the speed is lost at each step. A separate radio for the backhaul avoids this |
 | **Point-to-point** | Two antennas look at each other, for example between two buildings |
 
+In a mesh, the access point **with** the cable is called the **root access point** (root AP).
+
 **What about the small "Wi-Fi extender" for the socket?** A **range extender** (repeater) listens to your Wi-Fi and says everything again, louder. That is easy: no cable. But every word is said twice in the same air, so only about **half the speed** is left. And it can only repeat what it hears well: place it halfway, not in the dead corner. Better where possible: a second access point **with a cable**. It gives the full speed.
+
+**A machine has only a network socket, and there is no cable?** A **wireless client bridge** (Wi-Fi to Ethernet adapter) joins the Wi-Fi like a laptop, and offers the machine an Ethernet port. It is the opposite of an access point.
 
 ### Joining, step by step
 
@@ -329,6 +355,15 @@ wlan0: CTRL-EVENT-CONNECTED - Connection to 02:00:00:00:00:00 completed [id=0 id
 
 **The 4-way handshake in plain words.** Both know the password, but nobody may say it aloud, because everybody can hear the radio. So the access point sends a random number, and the laptop another one. Both mix the numbers with the password and get the same secret key. Then each one sends a proof that only somebody with this key can make. The password itself never goes through the air.
 
+**The four messages, one by one:**
+
+1. The access point sends its random number (**ANonce**).
+2. The device sends its own random number (**SNonce**), and a **proof** (MIC) that it knows the secret.
+3. The access point sends **its** proof, and the key for broadcasts (**GTK**).
+4. The device confirms.
+
+If you see messages 1 and 2 again and again, but never 3, the access point could not verify the proof. Nearly always, the passwords are different.
+
 With the names: the shared secret is the **PMK** (pairwise master key). With WPA2-Personal, it is calculated from password and SSID. With Enterprise, it comes from the login. From the PMK, the two random numbers (**ANonce**, **SNonce**) and both MAC addresses, both calculate the **PTK**, the key for this connection.
 
 **With WPA3,** a step comes before: **SAE**, a conversation in which both prove that they know the password, and get a **fresh** PMK. Then the 4-way handshake follows as before. But a recording of it is now useless for guessing.
@@ -352,12 +387,22 @@ The table is full of short names. They are easy if you know who belongs to whom.
 
 A password for WPA2 or WPA3 has **8 to 63 characters**. (WPA2 also accepts the finished key itself, as 64 hexadecimal digits.) With WEP or TKIP, a network is also limited to the speed of 802.11g, 54 Mbit/s: the faster standards demand AES.
 
+**WMM must stay on.** This is the QoS of Wi-Fi. The fast rates of Wi-Fi 4 and later need it. If somebody switches it off, the devices fall back to the old rates of at most **54 Mbit/s**.
+
 Two ways to prove who you are:
 
 - **Personal** (PSK, pre-shared key): one password for all. Good for homes. When somebody leaves the company, you would have to change it everywhere.
 - **Enterprise** (802.1X): each person has an own account or certificate, and a central server (**RADIUS**) checks it. You can lock out one person. See [802.1X](/networking/31-local-attacks/).
 
+**Something in between: one Wi-Fi name, but an own key for each device.** Makers call it iPSK, MPSK or PPSK. It is good for printers and sensors that cannot do 802.1X. You can block one key alone, and each key can lead into an own VLAN.
+
 **Why is WPA3 better?** With WPA2, an attacker can record the 4-way handshake and then try millions of passwords at home. A short password falls in hours. **SAE** (WPA3-Personal) allows only one guess per live conversation with the access point. And even if the password is known later, old recordings stay secret (**forward secrecy**). WPA3 also requires protected management frames (**PMF**, 802.11w), so nobody can throw your devices out with forged "please disconnect" messages.
+
+**KRACK (2017)** was a hole in the 4-way handshake of WPA2: an attacker makes a device install a used key **again**. The attack is mostly against the **devices**, so phones and laptops need the update, not only the access points. Replace devices that get no updates, or put them into an own network.
+
+**The setting for PMF** (protected management frames) has three values. **Off.** **Optional**: both kinds of devices may join. **Required**: devices that cannot do 802.11w stay outside. Pure WPA3 needs *Required*. The transition mode with WPA2 uses *Optional*.
+
+**Against noise, no encryption helps.** In **jamming**, a strong transmitter fills the channel with noise. That is an attack on layer 1, so WPA3 and PMF change nothing. Find the source with a spectrum analyser, change the channel or the band, and give important devices a cable.
 
 **Transition mode** (WPA2 and WPA3 together) helps old devices, but an attacker can lure devices to the weaker one.
 
@@ -369,7 +414,13 @@ Other words:
 - **Captive portal:** the web page that hotels show before you may go online.
 - **Evil twin:** a false access point with the same name. Your phone cannot see the difference if the network has no password or a known one. Certificates (Enterprise) and VPN help.
 
+**The QR code for the guest Wi-Fi** contains the name, the kind of security and the password as **readable text**. Whoever has a photo of it has the password. So use it only for the guest network, and change that password from time to time.
+
+**Your phone helps the attacker.** It joins a saved **open** network by itself, only because the **name** fits. So the evil twin needs nothing but the same name. Delete open networks after the journey, and switch off "connect automatically".
+
 **How does the login page open by itself?** The device asks the DNS for a test name and fetches a small test page by `http`. The network catches this and sends it to the login page. So even **before** the login, some things must be allowed: DHCP, DNS and the address of the login page. If DNS is forbidden there, the page never appears.
+
+**The login page and an always-on VPN block each other.** The page lets the VPN out only after the login. And the VPN program lets nothing else out, so the page never opens. Two ways out: many VPN programs can detect such a page and allow it for a short time. Or use the hotspot of your phone.
 
 **A certificate warning in place of the login page?** You opened a page with `https` first. The hotel cannot show the certificate of your bank, so the browser warns. Do not accept it. Open a page with `http://`, for example `http://neverssl.com`, log in, and try again. If the warning stays, stop.
 
@@ -398,6 +449,8 @@ Other words:
 
 Both talk by **CAPWAP**, in two tunnels: UDP port **5246** for control, **always encrypted** (with DTLS, the form of TLS for UDP, [TLS](/networking/27-tls/)), and UDP **5247** for the data of the users, normally **not** encrypted.
 
+**The tunnel makes the frames bigger.** CAPWAP puts own headers around each frame. A full packet of 1500 bytes no longer fits into a way with a small MTU. The cure is a smaller TCP MSS for the devices, set at the controller or access point.
+
 **Can the data tunnel be encrypted, too?** Yes, also with DTLS. It is normally off, because it costs power in the access point and the controller, and in the office the cable is trusted. Switch it on for access points that reach the controller over the internet.
 
 **How does an access point find its controller?** It asks by broadcast in its own subnet, tries the address of its last controller or one that you typed in, looks at **DHCP option 43** (an extra field in the DHCP answer, in which the administrator writes the address of the controller, [DHCP](/networking/20-dhcp/)), and asks DNS for `CISCO-CAPWAP-CONTROLLER.` plus the own domain, which it learned by DHCP, for example `CISCO-CAPWAP-CONTROLLER.example.com`. If it finds none, it searches again and again, restarts, sends no network name and serves nobody.
@@ -413,10 +466,14 @@ Both talk by **CAPWAP**, in two tunnels: UDP port **5246** for control, **always
 | **N+1** | One spare controller for several. Each access point knows a *primary* and a *secondary* name and must log in at the second one | Off for a minute or more |
 | **SSO pair** (stateful switchover) | Two controllers as twins. The second one always has a copy of the configuration, the access points and the users | Almost nothing |
 
+You can enter a **primary, secondary and tertiary** controller at each access point. If the fields are empty, it joins any controller that it finds, often the one with the least load. So the access points spread without a plan.
+
 Two ways for the **data of the users**:
 
 - **Central switching:** all user data goes through the tunnel to the controller, and leaves there. All rules are in one place.
 - **Local switching** (FlexConnect): the access point puts the data directly into the local switch. Good for branches, and it goes on working when the line to the controller breaks. One trap: with 802.1X, new devices cannot log in if the RADIUS server is behind the broken line. Put a small RADIUS server into the branch. With a shared password, new devices still can.
+
+**With local switching, the VLAN must exist at the branch.** The access point needs the table "this WLAN = VLAN 20" (*VLAN mapping*), also for a VLAN that RADIUS gives. The switch there must know the VLAN and allow it on the port of the access point. And the VLAN needs a gateway and DHCP. If one is missing, the user has Wi-Fi, but no address.
 
 Modes of a Cisco access point that exams like to ask: **local** (normal service), **FlexConnect**, **monitor** (only listens for foreign access points), **sniffer** (records packets), **rogue detector**, **bridge/mesh**, and **SE-Connect** (measures disturbance).
 
@@ -450,11 +507,15 @@ flowchart LR
 | **Service port** | A separate socket for administration when the network is broken (out-of-band) |
 | **Dynamic** | One for each user VLAN: VLAN number, IP address, gateway, DHCP server. Each WLAN is connected to one |
 
+**One subnet is too small for all guests?** An **interface group** (VLAN pooling) connects one WLAN with **several** VLANs. The controller spreads the devices over them.
+
 **Roaming.** You walk through the building with a phone call. **The device decides** when it changes to the next access point, not the network. Some devices hold on to a far one for too long (**sticky client**). Helpful: overlap of the cells of about 15 to 20%, not too much power, and the standards 802.11k (list of neighbours), 802.11v (suggestion to change) and 802.11r (fast change of the keys). **Band steering** pushes devices that can do 5 GHz away from 2.4 GHz. (The device may ignore this, for example if its 5 GHz signal is too weak.)
 
 **What makes a device change?** Its own limit. The signal of the present access point becomes too weak, frames must be repeated, or the speed falls. Only then does it look for a better one.
 
 **Why does the call break in a company network?** With WPA2/WPA3 Enterprise, each new access point means a full login at the RADIUS server. This can take some hundred milliseconds. Then comes the 4-way handshake. **802.11r** prepares the keys before the change. **PMK caching** and **OKC** remember the key of the first login, so the full login is not repeated.
+
+**Old devices do not see the network any more after you switched on 802.11r?** They do not understand the new word (**FT**) in the beacon. Use the *adaptive* or *mixed* mode, or an own WLAN for the devices that can do it.
 
 If the user walks to an access point of **another controller** with another subnet (**layer 3 roaming**), the old controller becomes the **anchor**, the new one the **foreign** controller. The data goes through a tunnel between both. So the laptop keeps its address, and the call does not break.
 
@@ -483,12 +544,16 @@ The strength is measured in **dBm**, and the values are negative. Nearer to zero
 
 **SNR** (signal to noise ratio) is as important: how much louder is the signal than the noise? Signal −65 and noise −90 give 25 dB. You want at least 25 for calls, and 20 for data. A loud signal in a loud room does not help.
 
+**Another access point counts like noise.** Then the word is **SINR** (signal to interference and noise ratio). Signal −60, and another access point on the same channel with −72: that is only 12 dB, although the room is "quiet".
+
 **Antennas:** **omnidirectional** ones send in all directions, like a lamp: for the middle of a room. **Directional** ones (Yagi, patch, dish) send like a torch: for a long corridor or a link between buildings. The gain is given in **dBi**. An antenna adds no power. It only takes from one direction and gives to another. The sum of transmitter and antenna is limited by law (**EIRP**).
 
 - **EIRP** = transmitter − loss in the cable + gain of the antenna. Example: 20 dBm − 2 dB + 5 dBi = **23 dBm**, about 200 mW.
 - An omnidirectional antenna with **more** gain sends flatter, like a pressed doughnut: further to the sides, but weaker directly below. Under a high ceiling, use low gain, or a directional antenna that points down.
 - **Patch:** medium gain, for halls and corridors. **Dish:** the highest gain and the narrowest beam, for kilometres. Such a link needs a **free line of sight**, and even some free room around the line (the **Fresnel zone**), and exact aiming.
 - **Polarization:** the wave swings upright or flat, depending on how the antenna is mounted. Both ends must be the same. Crossed antennas lose about 20 dB.
+
+**Where are the antennas of a laptop?** In the **frame around the screen**. Two thin wires go from there through the hinge to the Wi-Fi card. If the Wi-Fi is weak **after a repair** of the screen or the card, a wire is not plugged in, or it is pinched.
 
 **Two buildings, or one centre and many?** **Point-to-point:** a radio bridge between exactly two places, with antennas that point at each other. **Point-to-multipoint:** one centre serves several places, for example a farm with five barns. They share the speed of the centre.
 
@@ -523,6 +588,8 @@ Also: more than 4 or 5 names (SSIDs) on one access point cost a lot of time, bec
 | Report | `journalctl -u wpa_supplicant` | `netsh wlan show wlanreport` | Wireless Diagnostics |
 | Connect | `nmcli device wifi connect NAME --ask` | Settings | Settings |
 
+**The Wi-Fi password was changed, and one laptop does not come in?** It still tries the **old** saved password. Let it **forget** the network, and join again with the new one. In Windows: Settings, *Network & internet*, *Wi-Fi*, *Manage known networks*, *Forget*. As a command: `netsh wlan delete profile name="SSID"`. On a phone: tap on the network, then *Forget*.
+
 ### Neighbours of Wi-Fi
 
 ```guess
@@ -543,9 +610,19 @@ Also: more than 4 or 5 names (SSIDs) on one access point cost a lot of time, bec
 | **4G (LTE), 5G** | Kilometres | Mobile phones, backup line of an office. The provider owns the frequency. **SIM** or eSIM identifies you |
 | **Satellite** | Everywhere | Ships, villages. High orbit: 600 ms latency. Low orbit (Starlink): 25 to 60 ms |
 
+**Infrared** (IR) is light that we cannot see. It needs a **free line of sight**, reaches some metres, and goes through no wall and no person. You know it from the remote control of the TV.
+
+**Zigbee cannot join the Wi-Fi.** It speaks an own protocol, so it needs a **hub** (gateway) that connects it with the IP network. The same is true for Z-Wave. Zigbee mostly works at 2.4 GHz, between and under the Wi-Fi channels. If lamps react slowly, set the Wi-Fi to 20 MHz, choose a channel far from the one of Zigbee, and put hub and router 1 to 2 m apart.
+
+**How does LoRaWAN reach the internet?** The sensors send by radio to a **gateway**. This passes the messages over IP to a **network server**. A sensor needs so little power that its battery lasts for years.
+
 **How does Bluetooth avoid Wi-Fi?** It notices on which frequencies Wi-Fi is sending, and leaves them out when it jumps (**adaptive frequency hopping**).
 
+**USB 3 can disturb 2.4 GHz, too.** A fast USB disk or a badly shielded cable makes radio noise next to the socket. Then the wireless mouse jumps, and Bluetooth stutters. Move the small receiver away with a USB extension cable, or into a socket on the other side.
+
 **Bluetooth in detail.** Connect a headset in this order: switch Bluetooth on at both, put the headset into **pairing mode** (it becomes *discoverable*), search on the laptop, select it, confirm or type the **PIN**, test the sound. **Bluetooth Classic** is a constant stream, for music. **Bluetooth Low Energy** sends short messages and sleeps in between, so a sensor runs for years on a coin cell.
+
+**The headset is connected, but the sound comes from the loudspeakers?** Choose it as the **output device**. In Windows: click on the loudspeaker symbol, or Settings, *System*, *Sound*.
 
 Risks: unwanted messages (**bluejacking**), stolen data (**bluesnarfing**), false requests for pairing, tracking. So: switch it off or make it invisible when you do not use it, refuse unknown requests, delete old pairings, install updates.
 
@@ -562,9 +639,13 @@ Risks: unwanted messages (**bluejacking**), stolen data (**bluesnarfing**), fals
 - **WWAN** (wireless wide area network): mobile data directly in the laptop. It needs a mobile modem (built in, or as USB stick) and a SIM with a data plan.
 - Signal of a mobile router: **RSRP** is the strength (good above −90 dBm, bad below −110), **SINR** the distance from the noise (good above 13 dB, bad near 0), **RSRQ** the quality of the signal (good above about −10 dB, bad below −15). Cure: near the window, external antenna, other provider.
 
+**A private 4G or 5G network** is possible for a harbour or a large factory. For it: large cells, own or licensed frequencies, and the **network** decides about the change of cell, not the device. Against it: high cost, more technology to run, and each device needs a SIM and a modem.
+
 **5G uses very different frequencies.** The **low** ones go far and through walls, but are slower. **Millimetre waves** are very fast, but reach only a few hundred metres, and walls, leaves and rain stop them.
 
 **Your phone as a router.** **Hotspot:** the phone is an access point for several devices. It needs a good password and much battery. **USB tethering:** one laptop at a cable, and the phone is charged at the same time.
+
+**Wi-Fi calling:** the phone makes calls over Wi-Fi when the mobile signal is weak. For this, it builds an IPsec tunnel to its provider. So the firewall must let out **UDP 500 and 4500** and the DNS questions. For a clear voice, you also need good signal, WMM and fast roaming.
 
 ### Cisco: which settings belong together?
 
@@ -597,6 +678,8 @@ A controller has a web page. The path is always the same, and exams ask for it:
 | | Allow AAA Override | RADIUS may choose another VLAN for a person |
 | | FlexConnect Local Switching | Data goes directly into the local switch |
 
+**Session timeout and idle timeout are two things.** The first ends **every** session after its time, also an active one. The second, *Client user idle timeout*, removes a device that sent **nothing** for some minutes, for example because it slept. Guests complain about new logins all the time? Raise both, or let the login page remember the device.
+
 **Check:** Monitor, Clients. The client must be in the state `RUN`, with an address from the right network.
 
 **Not in the state RUN?** The state tells you where the client is stuck:
@@ -611,6 +694,8 @@ A controller has a web page. The path is always the same, and exams ask for it:
 **May wireless clients manage the controller?** The option **Management Via Wireless** decides. Off means: the management pages open only from the wired side. This is the safer choice, because a guest in the Wi-Fi then cannot even see the login.
 
 **The newer Catalyst 9800** divides this into parts: a **WLAN profile** (SSID, security) and a **policy profile** (VLAN, QoS, central or local). A **policy tag** joins both, and you give the tag to the access points. **The name is sent only by access points whose policy tag contains it.** An access point without an own tag has the `default-policy-tag`. This one contains all WLANs with the numbers 1 to 16, joined to the default policy profile. So users can land in the wrong VLAN.
+
+In the older controllers, **AP groups** do a part of this: the same WLAN leads to another VLAN, depending on the group of the access point. In the 9800, the policy tags do it.
 
 ## Worked example
 
@@ -674,7 +759,7 @@ Linux can simulate Wi-Fi cards, with a real access point and a real client. Inst
    | `dtim period: 2` | Sleeping devices wake up at every second beacon to fetch broadcasts |
    | `bss flags` | Short waiting times between frames |
 
-   **How does a sleeping phone get its messages?** It tells the access point "I sleep", and the access point keeps the packets for it. Every beacon carries a list, the **TIM** (traffic indication map): "for these devices, something is waiting". The phone wakes for a moment, reads the list, and fetches its packets or sleeps on. Broadcasts for everybody are sent after each DTIM beacon.
+   **How does a sleeping phone get its messages?** It tells the access point "I sleep", and the access point keeps the packets for it. Every beacon carries a list, the **TIM** (traffic indication map): "for these devices, something is waiting". The phone wakes for a moment, reads the list, and fetches its packets or sleeps on. Broadcasts for everybody are sent after each DTIM beacon. Many access points also answer ARP questions **for** their devices (**ARP proxy**). So this broadcast does not go through the air, and the phones sleep longer.
 4. `on laptop ping -c 2 10.8.0.1`
 5. **Who is connected?** `on ap iw dev wlan0 station dump` lists each client: `signal`, `tx retries` (repeats: much of it means disturbance), `connected time`, `authorized: yes`.
 6. **The log of the join:** `sudo journalctl -u netlab-wpa -o cat | tail -8` (`-u` chooses the service, `-o cat` shows only the text). Find the five lines from the section "Joining".
@@ -717,7 +802,7 @@ Linux can simulate Wi-Fi cards, with a real access point and a real client. Inst
 5. 17 dB. Not enough.
 6. `WPA: Key negotiation completed`.
 7. No. The radio part works. DHCP did not answer: check the VLAN behind the access point and the DHCP server.
-8. Many cheap sensors can only do 2.4 GHz. Offer a separate 2.4 GHz network for them.
+8. Many cheap sensors can only do 2.4 GHz. Offer a separate 2.4 GHz network for them. If the app on the phone does not find the new sensor, the phone is probably on 5 GHz: join it to the 2.4 GHz name during the setup.
 9. A separate network with WPA2 in its own VLAN for old devices (best), transition mode for all (weaker), or new printers.
 10. About one per room, because 30 active devices fill one access point. 5 GHz (and 6 GHz) with 20 or 40 MHz, low power so that the rooms do not hear each other, 2.4 GHz only in some of them.
 11. An own SSID, connected to an own VLAN. The firewall lets this VLAN go only to the internet. Client isolation, so that guests do not see each other, a speed limit, and WPA3 or OWE.

@@ -164,6 +164,8 @@ flowchart TB
 
 **Shared responsibility:** the provider protects the building, hardware and hypervisor. You protect data, access and configuration. Almost all "break-ins into the cloud" are wrong settings of the customer.
 
+**The most famous mistake: an open storage bucket.** A storage in the cloud has its **own** address on the internet. Your firewall and your private subnets do not stand in front of it. So switch on *block public access* for the whole account, and let a program check the settings. If somebody outside needs one file, give a link that expires (**signed link**).
+
 | Kind | Meaning |
 | --- | --- |
 | **Public** | Shared data centres of a provider |
@@ -173,13 +175,15 @@ flowchart TB
 | **Multicloud** | Several providers |
 
 - **Scalability:** can grow. **Up** (vertical): bigger machine. **Out** (horizontal): more machines.
-- **Elasticity:** grows and **shrinks** automatically with the load.
+- **Elasticity:** grows and **shrinks** automatically with the load. Two tips: a prepared image makes the start fast. And the health check needs a **grace period** that is longer than the start. Otherwise the cloud kills each new machine before it is ready, again and again.
 - **Multitenancy:** many customers on the same hardware, separated. Usually nobody notices. Two dangers: a hole in the separation, and the **noisy neighbour** who takes your performance. Whoever may not share (law, secret data, licences by processor) books **dedicated** hardware, for much more money.
 - **Shared or dedicated resources:** shared = your machine shares the host with others, cheap, the normal case. Dedicated = the host is only for you.
 - **Metered:** you pay what you use. Two words on the bill: **ingress** = traffic **into** the cloud, usually free. **Egress** = traffic **out of** it, usually paid.
 - **File synchronization** (OneDrive, Google Drive, Dropbox): the same files on the laptop, the phone and in the cloud. A change here is a change everywhere. If two people change the same file without a network, there is a **conflict** and two versions. **It is not a backup:** a deleted file is deleted everywhere, and files encrypted by ransomware are carefully copied to all devices. A backup keeps **older versions, separately**.
 
 **The cloud is not endless.** Each account has limits per region (**quota**), for example 32 processors. If the automatic growth stops with `limit exceeded`, nothing is broken. You must ask for more. Do it before the big sale, because the answer can take days.
+
+**One single connection has a limit, too.** Your machine may have 25 Gbit/s, but one TCP connection gets only a part of it, at AWS normally 5 Gbit/s. For a big copy, use several connections at the same time. Or put both machines close together (*placement group*), which allows more.
 
 ### Region and zone
 
@@ -205,7 +209,7 @@ flowchart TB
 
 A VPC gets a private range such as 10.20.0.0/16. **It must not overlap** with your office or other VPCs. Keep a list ([IPAM](/networking/42-network-operations/)).
 
-**100 TB must go into the cloud, and the line is slow?** The provider can lend you an encrypted box with disks (AWS Snowball, Azure Data Box). You fill it in your own house, and a courier takes it back. This is better if the copy over the line would take longer than about a week, or would block the line for everybody.
+**100 TB must go into the cloud, and the line is slow?** The provider can lend you an encrypted box with disks (for example Azure Data Box). You fill it in your own house, and a courier takes it back. The best-known one was AWS Snowball, but AWS no longer offers it to new customers. It points to online copying, to devices of partners, or to its *Data Transfer Terminals*: places where you connect your own disks. This is better if the copy over the line would take longer than about a week, or would block the line for everybody.
 
 In each subnet, AWS keeps **five** addresses: network, router (`.1`), DNS (`.2`), reserve (`.3`) and the last one. In a /28, 11 of 16 remain. The smallest is /28, the biggest /16. Azure also keeps five, Google four.
 
@@ -284,7 +288,11 @@ d -- h
 | **Direct Connect** and similar | Own line to the provider | Weeks to months, constant latency. **Not encrypted by itself.** A VPN as a reserve |
 | **Private endpoint** (PrivateLink) | A service gets a private address in your subnet | Reach storage or databases without the internet |
 
+**A transit gateway can also separate.** It has several route tables. Production and development each see only the shared services, and the shared services see both. Between production and development, there is simply **no route**. This protects you even if somebody makes a mistake in a security group.
+
 **The tunnel is up, BGP is up, and no answer comes back.** Look at the **route table of the subnet** in the cloud. It needs a line "office network: VPN gateway". You can write it by hand, or switch on **route propagation**, so that the routes from BGP appear there. Without it, the answers follow `0.0.0.0/0` to the NAT gateway.
+
+**Two routes to the same network: which one wins?** The more exact one, as always. If both are equally exact, a route written by hand beats a learned one. And the private line normally beats the VPN. So a VPN that announces a **smaller** network by mistake takes the traffic away from the expensive line.
 
 **Same addresses on both sides?** After buying another company, both have 10.0.0.0/16. For now: NAT on both sides (each sees the other one under a different range), or only single services over a private endpoint. In the long run: give one side new addresses.
 
@@ -302,6 +310,8 @@ How many peerings for 10 VPCs with each other? 10 × 9 / 2 = 45. That is why the
 
 **The two-firewall trap:** the question goes through firewall A, the answer through firewall B, and B knows nothing and drops it. In the cloud, two cures: a service that always sends both directions through the same firewall (GWLB; at the Transit Gateway of AWS, *appliance mode*), or the firewall writes its own address as the sender (source NAT), so that the answer must come back to it.
 
+**Your own firewall machine passes nothing on?** The cloud throws away packets if neither sender nor target is the address of the machine itself (protection against false senders). For a firewall, a router or a NAT machine, you must switch this off: at AWS the **source/destination check**, at Azure switch on **IP forwarding** at its network card.
+
 The health check comes from the balancer: its security group or address must be allowed at the machine. **"Target unhealthy"** is mostly just this, or the wrong path.
 
 ### Other parts
@@ -311,6 +321,8 @@ The health check comes from the balancer: its security group or address must be 
 - **Flow logs:** who talked to whom, allowed or not. The first tool for faults.
 - **Metadata address `169.254.169.254`:** each machine asks here for its own data and access keys. Attackers love it: they make **your web server** fetch this internal address and show the answer (**SSRF**, server-side request forgery). Use only version 2 (IMDSv2) with a token.
 - **DNS:** the resolver is at the second address of the VPC (`10.20.0.2`) or `169.254.169.253`. **Private hosted zones** answer only inside.
+
+**And in the program itself,** against SSRF: fetch only from a list of allowed hosts, and refuse private addresses and `169.254.x.x`, also after a redirect. In addition, let the web server open only the connections to the outside that it needs.
 
 **Is it perhaps the provider?** Before you search for hours, look at the status page of the provider and at the health messages in your own account, for your region and zone.
 
@@ -384,6 +396,8 @@ A `resource` has a type and a name, by which the others refer to it (`aws_vpc.sh
 | `~` | Changed, stays alive |
 | `-` | Deleted |
 | `-/+` | **Deleted and built anew** (`forces replacement`). An outage! |
+
+**A `~`, although nobody has changed the code?** Then somebody changed the real thing by hand (**drift**). The plan always compares with reality. If you now say `apply`, Terraform puts back what stands in the code. So ask first who it was, and why.
 
 Example: you make a subnet larger, and the plan says `-/+`. Then build a second, larger subnet, move the machines, and delete the old one last.
 

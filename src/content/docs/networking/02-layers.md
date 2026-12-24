@@ -154,6 +154,8 @@ Layers avoid this. A layer offers a **service** to the one above, and uses the o
 - Your browser works the same with cable, Wi-Fi and mobile phone.
 - HTTPS was added between HTTP and TCP, and no router in the world had to be changed.
 
+**Two terms that exams ask for.** **Same-layer interaction:** a layer on my computer talks to the **same** layer on the other one, by its header. TCP here says "I am missing byte 5000" to TCP there. **Adjacent-layer interaction:** on **one** computer, a layer works for the layer above it. IP carries what TCP gives it.
+
 ### The seven layers of the OSI model
 
 ```boxes
@@ -288,6 +290,8 @@ You do not have to learn every field today. Look for the **addresses** on each l
 | Destination MAC | 6 bytes | The next device on this cable |
 | Source MAC | 6 bytes | The device that put it on this cable |
 | Type (EtherType) | 2 bytes | What is inside? `0x0800` is IPv4, `0x0806` ARP, `0x86dd` IPv6 |
+
+**More types that you meet in captures:** `0x88cc` LLDP (neighbours introduce themselves), `0x888e` EAPOL (the login of 802.1X), `0x8809` LACP (several cables as one).
 
 **IPv4**, layer 3, 20 bytes. Each row of the picture is 32 bits:
 

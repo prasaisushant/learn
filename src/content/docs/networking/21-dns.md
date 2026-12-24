@@ -220,9 +220,13 @@ search corp.example
 
 On Ubuntu, `/etc/resolv.conf` is a link to a file that the service systemd-resolved writes. **What you type there is lost.** Set the server in Netplan ([example](/networking/03-ipv4-addresses/#look-and-set-linux)), in NetworkManager, or in `/etc/systemd/resolved.conf`. The real servers are shown by `resolvectl status`.
 
+**Do not name your network `.local`.** These names belong to **mDNS**, the search without a server in the own network. In `/etc/nsswitch.conf` often stands `mdns4_minimal [NOTFOUND=return]` before `dns`. It means: ask `.local` names by mDNS, and if nothing comes, stop. So `dig` finds the server, but `ping` does not.
+
 The second server is asked only if the first gives **no answer** (after 5 seconds), not if it answers "does not exist". `search`: this is added to short names. `ping mon` tries `mon.corp.example`.
 
 **Important for searching faults:** `dig` asks the server **directly** and ignores `/etc/hosts`. The program does not. Test the way of the program with `getent hosts www.shop.example`. Another difference: `dig web1` asks exactly for `web1`, and does not add the search domain from `resolv.conf`. Use the full name, or `dig +search web1`. `ping web1` adds it.
+
+**The same trap on Windows:** `nslookup` asks the DNS server directly. It ignores the **cache** of Windows and the **hosts file**. `ping` and the browser use both. So `nslookup` may already show the new address while `ping` still goes to the old one. The cure: `ipconfig /flushdns`, and a look into the hosts file. The Windows command that works like the programs is `Resolve-DnsName`.
 
 ### dig, line by line
 
@@ -263,6 +267,8 @@ Two lines that you can skip: `opcode: QUERY` means a normal question (others are
 - **SERVER**: **who answered.** Look here first. Often it is not the server you believe.
 - **MSG SIZE**: length of the answer in bytes.
 
+**Does the answer come from a cache?** Ask twice and look at the TTL. If the number **falls** (300, then 288), you talk to a resolver that has it in its cache. The responsible server itself always gives the **full** value.
+
 | Status | Meaning | Typical reasons |
 | --- | --- | --- |
 | **NOERROR** with an answer | Everything is fine | |
@@ -282,6 +288,8 @@ Useful forms:
 | `dig -x 10.0.0.80` | Backwards: address to name |
 | `dig +tcp NAME` | Over TCP |
 | `dig +trace NAME` | Go the whole way yourself, from the root |
+
+**What does the resolver already have in its cache?** `dig +norecurse @SERVER NAME` says: do not go and search. A complete answer means that it was in the cache. An empty one, or only the names of other servers, means that it was not.
 
 ### Follow the whole way: +trace
 
@@ -341,6 +349,8 @@ Some rules around them:
 - **SRV** `10 60 389 web1`: priority (smaller first), weight (share among equal ones), port, host. Active Directory and phones find their servers with it.
 - **A star** `*.shop.example` answers for every name that does not exist (wildcard).
 
+**A domain without an MX still gets mail.** Then the sender tries the A or AAAA address of the domain itself. If a domain should get **no** mail at all, it says so with an empty MX: `@ IN MX 0 .` (**null MX**).
+
 **A forgotten CNAME is an open door.** `shop-old.shop.example` still points to a cloud service that you deleted last year. The name there is free again. An attacker registers exactly this name in the cloud, and now **your** name shows **his** page, even with a valid certificate. This is called **subdomain takeover**. So delete the DNS record **before** the service, and look through your CNAMEs regularly.
 
 **Reverse lookup:** the address is written backwards, because in DNS the biggest part stands at the right: 10.0.0.80 becomes `80.0.0.10.in-addr.arpa`. For IPv6, `ip6.arpa` with every single hex digit. This zone belongs to the owner of the **addresses**, usually the provider, not to the owner of the domain. Mail servers need a correct PTR, or their mails are refused. If a company owns less than a /24, the provider points each address of its reverse zone with a CNAME into a small own zone of the customer (RFC 2317).
@@ -380,6 +390,8 @@ seg Saturday | TTL up again | blue
 
 Every record says how long it may stay in caches. **There is no way to delete the caches of the world.** You can only wait. "DNS propagation needs 48 hours" is not a law of nature. It is the TTL that you set yourself (and that of the NS records at the TLD).
 
+**Several resolvers in a row do not add up the time.** Each one passes on only the **rest** of the TTL. So the old value is gone after about one full TTL, not after two or three. It can be longer only with special settings, or if a program remembers the address by itself.
+
 Moving a web server without interruption:
 
 1. Some days before: lower the TTL from 86400 to 300.
@@ -407,6 +419,8 @@ Classic DNS is readable for everybody on the way. **DNS over TLS** (port 853) an
 | Which servers do I use? | `ipconfig /all` | `scutil --dns` |
 | Show the cache | `ipconfig /displaydns` | |
 | Empty the cache | `ipconfig /flushdns` | `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder` |
+
+**Backwards on Windows:** type an address instead of a name. `nslookup 192.0.2.80` asks for the PTR record.
 
 On Ubuntu: `resolvectl status`, `resolvectl query NAME`, `sudo resolvectl flush-caches`.
 

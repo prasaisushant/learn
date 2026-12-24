@@ -217,6 +217,12 @@ The better way in your own data centre: make the **underlay bigger** (MTU 9000, 
 
 **Recursive routing** is another classic of tunnels: if the route to the other end of the tunnel is learned **through** the tunnel, it swallows itself. The interface goes up and down all the time. The way to the end point must always be in the underlay.
 
+**How do you see it, and how do you cure it?** The log of Cisco says: `%TUN-5-RECURDOWN: Tunnel0 temporarily disabled due to recursive routing`. Three cures:
+
+- A static route to the end point, over the normal line.
+- Do not announce the outside network in the routing protocol that runs **through** the tunnel.
+- Put the outside port into its own VRF (*front-door VRF*), and write `tunnel vrf NAME` at the tunnel.
+
 ### VXLAN: a cable for layer 2 through any network
 
 GRE carries IP packets. **VXLAN** (Virtual Extensible LAN) carries whole **Ethernet frames**. So two computers can be in the **same** subnet, although routers stand between them.
@@ -313,6 +319,8 @@ MAC               Type   Flags Intf/Remote ES/VTEP            VLAN  Seq #'s
 
 One MAC is at my own port `red`, one is remote. `Seq` counts how often a MAC has moved: when a virtual machine moves to another server, the higher number wins. `ES` (Ethernet segment) is only used if a device hangs on two VTEPs. `0/0`: own and foreign sequence number.
 
+**One server, two leaves (EVPN multihoming).** Both leaves use the same number for this server, the **ESI**, and look like one device to its bundle. Two rules prevent trouble. Only one of them, the **designated forwarder**, gives broadcasts to the server, so it does not get them twice. And a broadcast that comes from the server does not go back to it over the other leaf (**split horizon**).
+
 **A packet goes from VNI 100 to VNI 200: who routes it?** In the usual form (**symmetric IRB**), the first leaf routes, and the last one routes again. Between them, the packet carries a third number, the **L3 VNI**, which stands for the whole VRF. So a leaf needs only the VLANs of its own computers, and not all of the data centre.
 
 **The same MAC address jumps back and forth?** After too many moves in a short time, the switch believes that two devices have the same address, and freezes the entry (**duplicate address detection**). Then look for the twin or for a loop.
@@ -364,6 +372,8 @@ ntp server vrf Mgmt-vrf 10.1.50.10
 
 For TACACS+, the line `ip vrf forwarding Mgmt-vrf` stands in the server group. The typical symptom of a forgotten name: ping with the VRF works, but no log and no time arrive.
 
+**Traps need the name, too:** `snmp-server host 10.1.50.10 vrf Mgmt-vrf version 2c COMMUNITY`. Answers are easier: if you come in by SSH or ask by SNMP, the answer goes back in the same VRF by itself. The name is needed for everything that the device **starts itself**.
+
 **A common server for all?** RED and BLUE stay separate, but both need the printer in SHARED. Then you let single routes over (**route leaking**): RED knows the network of SHARED, SHARED knows the one of RED, the same with BLUE, but **nothing** between RED and BLUE. If RED and BLUE use the same addresses, SHARED does not know where to answer. Then NAT is needed.
 
 ### MPLS: labels instead of addresses
@@ -402,6 +412,8 @@ The labels are given out by a small protocol, **LDP**: one label for each route 
 
 **A trap after a repair:** OSPF has the cable back at once, but LDP needs some seconds longer for the labels. In this gap, VPN traffic would fall into a hole. **LDP-IGP synchronisation** helps: OSPF gives the cable the highest cost until the labels are there.
 
+**The new way without LDP: segment routing.** OSPF or IS-IS tells the labels itself. Each router has a fixed number (*node segment*), which means "the shortest way to me". The first router can also write a **list** of such numbers on the packet: first to R4, then to R9. The routers in the middle need not know anything about this way.
+
 **L3VPN or L2VPN?** With L3, your router tells its networks to the PE of the provider, and he does the rest. Good for many places and little own work. With L2, you keep everything in your hand, and you also have all the work.
 
 **How does L3VPN keep customers apart**, when all use 10.0.0.0/8?
@@ -409,6 +421,7 @@ The labels are given out by a small protocol, **LDP**: one label for each route 
 - **RD** (route distinguisher): a number in front of the network. `65000:1:10.0.0.0/24` and `65000:2:10.0.0.0/24` are now different entries in BGP.
 - **RT** (route target): a mark that says **into which VRF** a route may go. RED exports with 65000:1 and imports 65000:1.
 - **Two labels** on each packet: the outer one leads to the right exit router, the inner one tells it the customer.
+  Each label needs 4 bytes. So for a customer packet of 1500 bytes with two labels, the lines in the core need an MPLS MTU of at least **1508**.
 
 MPLS separates, but does **not encrypt**. It sits between layer 2 and 3 ("layer 2.5").
 
@@ -456,6 +469,20 @@ ip route 10.2.0.0 255.255.255.0 10.255.0.2
 ```
 
 GRE is the default mode. `ip mtu` and `adjust-mss` leave space, also for IPsec. `show interfaces Tunnel0`: `Tunnel source`, `destination`, `Tunnel protocol/transport GRE/IP`. The tunnel is `up` as soon as there is a **route** to the destination, even if nobody answers. `keepalive 10 3` in the tunnel checks for real.
+
+**The tunnel is `up`, but `line protocol is down`?** Two causes: the source port is down or has no address. Or there is no route to the destination: `show ip route 198.51.100.1`.
+
+**IPv6 through an IPv4 network** (typical form, not run by us):
+
+```text
+interface Tunnel6
+ ipv6 address 2001:db8:ff::1/64
+ tunnel source GigabitEthernet0/0
+ tunnel destination 198.51.100.1
+ tunnel mode ipv6ip
+```
+
+Inside the tunnel is IPv6, and the two ends are normal IPv4 addresses. The last line says: pack IPv6 directly into IPv4, without GRE.
 
 ## Worked example
 

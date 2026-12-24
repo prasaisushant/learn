@@ -156,6 +156,8 @@ PING 10.0.2.77 (10.0.2.77) 56(84) bytes of data.
 
 `-W 2` means: wait 2 seconds for an answer at most. `0 received, 100% packet loss`: silence.
 
+**On Windows,** the line says `Reply from 10.0.0.1: bytes=32 time=1ms TTL=64`. `bytes=32` is only the size of the data in each question. Windows sends 32 bytes, Linux 56.
+
 ```fact
 The name comes from submarines.
 Mike Muuss wrote the program in 1983 in one evening. He named it after the sound of sonar: you send out a "ping" and listen for the echo.

@@ -194,7 +194,13 @@ flowchart BT
 | **Network** | Bridged, NAT or host-only, see the next part | |
 | **Security** | Each guest needs its **own** updates and firewall, like a real computer. Update the hypervisor, too | **VM escape**: malware breaks out of the guest into the host. **VM sprawl**: forgotten machines that nobody updates |
 
+**The machine is slow, but its own processor is not busy?** Look at **`st`** (steal) in `top`, inside the guest. It is the part of the time in which the machine wanted to calculate, but had to **wait** for the real processor, because the host has too many guests. Voice begins to stutter first. Cures: move guests to another host, reserve processor time, or give them fewer virtual processors.
+
+**After going back to an old snapshot: "The trust relationship ... failed".** A Windows PC in a domain has its own password, and it changes about every 30 days. The old snapshot has the old one. Repair: `Test-ComputerSecureChannel -Repair` in PowerShell as administrator, or join the domain again. A snapshot is for the next hours, not for months, and it is no backup.
+
 **The guest must fit the processor.** A hypervisor lets the guest work **directly** on the real processor. So a system for x86 does not run on a computer with an ARM processor. Three ways: take the ARM version of the system. Or **emulation** (QEMU): software translates each command, which works, but slowly. Or use a far x86 machine over the network.
+
+**Small screen, slow mouse, no copy and paste between guest and host?** The **guest tools** are missing: VMware Tools, VirtualBox Guest Additions, or the *virtio* drivers with KVM. They bring drivers for the screen, mouse, clipboard and network card, and let the host shut the guest down cleanly.
 
 **A disk that promises more than there is: thin provisioning.** Each of 20 machines gets a "100 GB" disk, but takes space only for what it really writes. So 20 fit on 1 TB, for a while. If the real disk is full, **all** machines stop at once. So set alarms at 75 and 85 %, delete old snapshots, and add space in time. **Thick** means: all the space is reserved at the beginning.
 
@@ -204,7 +210,11 @@ flowchart BT
 
 **VDI:** on the desk stands only a small **thin client**. It shows the picture and sends keyboard and mouse. The desktop itself runs in your own data centre (*on-premises*) or in the cloud (**DaaS**, desktop as a service). Good: no data on a stolen laptop, a new desktop in minutes, access from everywhere. The price: **without a network, nobody works**, and high latency makes every click tough.
 
+**Before you move 100 desktops:** each session needs a steady stream of pictures, about 0.2 to 2 Mbit/s, and more with video. Multiply by the number of people. Then test with a small group, measure, and plan a second line.
+
 **A container** needs an **image**: a read-only template with the program and all that belongs to it. It lies in a **registry** (Docker Hub, or your own). A container is a running copy of it. From one image, you can start a hundred.
+
+**`toomanyrequests`** when you load an image: public registries limit the downloads for each sender address. In an office behind NAT, everybody shares one. Log in with `docker login`, or run an own copy (*mirror*) in the company.
 
 **Where do the data live?** Files that a program writes inside a container die with it: `docker rm`, and they are gone. What must stay belongs in a **volume**, a folder outside that is hung into the container: `docker run -v shopdata:/var/lib/postgresql/data postgres:17`. A new container with the same volume finds everything again.
 
@@ -434,6 +444,8 @@ What to do:
 
    `-I` puts a rule **at the top**, so the second one stands above the first. It lets in the **answers**. If you forget it, your containers cannot load anything from the internet any more, because the answers also come from outside. `eth0` is the outer card of your host. If you name a port here, it is the one **of the container** (80, not 8080), because the DNAT has already happened. These rules are gone after a restart: put them into a service or a tool such as `iptables-persistent`.
 
+**A network without a way out:** `docker network create --internal backstage`. Containers in it reach each other, but nothing outside. Good for a database.
+
 **Three habits that keep a container a container:**
 
 - **Know the image.** `latest` from an unknown maker is foreign code that can change every day. Take a known maker and a fixed version, and let a scanner check it.
@@ -476,7 +488,7 @@ $ sudo nsenter -t $pid -n tcpdump -ni eth0
 2. **From the host to the container address:** `curl http://172.18.0.2/`.
 3. **The published port on the host:** `curl http://127.0.0.1:8080/`. `docker ps` shows the mapping.
 4. **From outside:** if only this fails: firewall of the host or cloud (security group).
-5. **From inside to outside:** `ping 1.1.1.1`, then a name. Address yes, name no: DNS.
+5. **From inside to outside:** `ping 1.1.1.1`, then a name. Address yes, name no: DNS. A frequent cause: the host has only a DNS server on `127.0.0.1`. A container cannot reach it, so Docker gives it public ones, and these do not know the names of your company. Write your own into `/etc/docker/daemon.json`: `"dns": ["10.1.50.53"]`, and restart Docker.
 6. **Overlapping networks:** Docker takes 172.17.0.0/16, 172.18.0.0/16 and so on. If the company VPN uses the same, the host sends the packets into the bridge. Choose other ones in `/etc/docker/daemon.json`:
 
    ```json
@@ -485,7 +497,7 @@ $ sudo nsenter -t $pid -n tcpdump -ni eth0
    }
    ```
 
-   From the big range `base`, each new network gets a piece of size /24. Then `sudo systemctl restart docker`. **Existing networks keep their old addresses**: delete them and make them again (`docker network rm`, `create`). With Docker Compose (a tool that starts several containers from one YAML file): `docker compose down`, then `docker compose up -d`.
+   From the big range `base`, each new network gets a piece of size /24. Then `sudo systemctl restart docker`. The first bridge `docker0` cannot be deleted. It has its own line: `"bip": "10.200.0.1/24"`. (Then choose another range for `base`, so that they do not overlap.) **Existing networks keep their old addresses**: delete them and make them again (`docker network rm`, `create`). With Docker Compose (a tool that starts several containers from one YAML file): `docker compose down`, then `docker compose up -d`.
 7. **MTU:** the host is in a VPN or an overlay with 1450, Docker uses 1500: small works, big hangs. `docker network create -o com.docker.network.driver.mtu=1450 shop`.
 
 ## Worked example

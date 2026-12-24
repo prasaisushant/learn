@@ -235,8 +235,9 @@ The first digit says who is responsible:
 | **204** | No Content | Good, but nothing to show |
 | 206 | Partial Content | A part of a file |
 | **301** | Moved Permanently | Forever. **Browsers remember it!** |
-| **302**, 307 | Found, Temporary Redirect | For now |
-| 308 | Permanent Redirect | Like 301, but the method stays |
+| **302** | Found | For now |
+| 307 | Temporary Redirect | For now, and the method stays |
+| 308 | Permanent Redirect | Forever, and the method stays |
 | **304** | Not Modified | Take it from your cache |
 | **400** | Bad Request | Not understandable |
 | **401** | Unauthorized | **Who are you?** Login missing |
@@ -244,7 +245,7 @@ The first digit says who is responsible:
 | **404** | Not Found | Path wrong |
 | 407 | Proxy Authentication Required | The **proxy** wants a login, not the web server |
 | 405 | Method Not Allowed | For example POST where only GET works |
-| 409 | Conflict | Exists already |
+| 409 | Conflict | Does not fit the state now, for example "exists already" |
 | **413** | Content Too Large | Limit of the web server |
 | **429** | Too Many Requests | Rate limit. See `Retry-After` |
 | **500** | Internal Server Error | The program crashed. **Read its log** |
@@ -252,6 +253,10 @@ The first digit says who is responsible:
 | **415** | Unsupported Media Type | The server does not accept the format of what you sent. Often `Content-Type` is wrong or missing |
 | **503** | Service Unavailable | Overloaded, maintenance, no healthy server |
 | **504** | Gateway Timeout | The program does not answer **in time** |
+
+**Why four kinds of "go there"?** After a **301** or **302**, the client usually makes a **GET** out of a POST, and the content of your form is lost. **307** (for now) and **308** (forever) keep method and content. So for an API, use 307 and 308.
+
+**Two people change the same thing.** Anna and Ben both read the article, both change it, both send it back with PUT. The second one overwrites the first (**lost update**). The cure: the client sends `If-Match` with the **ETag** that it got when reading. The server writes only if this version is still the current one. Otherwise it answers **412 Precondition Failed**. Then read again and repeat your change.
 
 **502, 503 and 504 come from the thing in front** (web server, load balancer), not from the program. How do you see who answered? Look at the format. In our lab, errors of nginx are HTML with `<center>nginx/1.28.3</center>`. Errors of the application are JSON:
 
@@ -315,9 +320,13 @@ $ curl -s -b /tmp/jar http://www.shop.example/api/me
 | `Max-Age`, `Expires` | How long it lives. Without: until the browser closes |
 | `Domain`, `Path` | Where it is sent |
 
+**With or without `Domain`?** Without it, the cookie goes only to exactly the host that set it. With `Domain=example.com`, it goes to **all** subdomains, also to an old, badly protected one. So leave it out if you do not need it.
+
 Our lab uses a simple number, so that you can see it. A real session number must be long and random.
 
 The other way, without a memory at the server: a **token** (JWT) in the header `Authorization: Bearer ...`. It contains who you are, signed by the server.
+
+**What stands inside a JWT?** `iss` = who made it, `sub` = for whom, `aud` = for which API, `scope` = what is allowed, `exp` = until when (in seconds since 1970). Three rules for the API: check the **signature**. Check `exp`. Refuse a token whose `aud` is another API. And remember: everybody can **read** a JWT. It is only encoded, not encrypted.
 
 **A private window (incognito)** only means: when you close it, history and cookies are gone **on this computer**. It does not hide you. The proxy and firewall of the company, the DNS log, the provider and the web site see the same as always.
 
@@ -443,6 +452,10 @@ A **transparent proxy** is a forward proxy without configuration at the client. 
 - **Linux:** the variables `http_proxy`, `https_proxy` and `no_proxy` in the shell. curl and many programs read them.
 - Windows services use another setting: `netsh winhttp show proxy`, and `netsh winhttp reset proxy` removes it.
 
+**`apt` does not read the setting of the browser.** Give it an own file, for example `/etc/apt/apt.conf.d/80proxy`, with the line `Acquire::http::Proxy "http://10.0.0.8:3128";`. The variables of your shell often do not help here, because `sudo` drops them.
+
+**Set the proxy for Windows services:** `netsh winhttp set proxy proxy.corp.example:8080`.
+
 **Is a proxy set?** `env | grep -i proxy` shows it. `unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY` removes it for this window (large and small letters are different variables). If it comes back at the next login, it stands in `~/.bashrc`, `/etc/environment` or, only for curl, `~/.curlrc`.
 
 **What stands in such a setup script (PAC file)?** One small function that gets each address and answers with a way:
@@ -489,6 +502,8 @@ A client can send this header itself and lie. So **believe it only from your own
 ### APIs: REST and JSON
 
 An **API** is a web page for programs. The usual style is **REST**: things have addresses, methods say what to do.
+
+**Many APIs, one door.** An **API gateway** stands in front of all of them. It ends TLS, checks keys and tokens, limits the number of requests for each customer, sends each path to the right service, and writes the log. It protects only if the services cannot be reached **without** it.
 
 | Do | Request |
 | --- | --- |
@@ -629,7 +644,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. The pictur
 7. Reload without cache (Ctrl+Shift+R), look at the header `Cache-Control` and `Age`, check a CDN, a 301 that the browser remembers.
 8. `systemctl status APP`, `ss -tlnp` on the application server (is it listening, on which port and address?), the error log of the web server.
 9. They see the address of the proxy. The proxy must send `X-Forwarded-For`, and the application must read it, but only from this proxy.
-10. The app makes an own number for the order and sends it along (`Idempotency-Key`). The server accepts each number only once.
+10. The app makes an own number for the order and sends it along (`Idempotency-Key`). The server stores the number together with the result. If the same number comes again, it does nothing new and only sends the stored answer.
 11. Start page: `no-cache` or some seconds. logo.png: one day. app.8c1f.js: one year, `immutable`. Account page: `no-store`.
 12. Browsers use HTTP/2 over TCP. Everything works, a little slower on bad lines. The company proxy can inspect TCP easier.
 

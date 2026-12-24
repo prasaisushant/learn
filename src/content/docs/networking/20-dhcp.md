@@ -233,6 +233,8 @@ The address is only borrowed. The three times, here for one hour:
 | 87.5 % (52.5 min) | **T2, rebind** | My server does not answer. Request to **all**: can anybody else extend it? |
 | 100 % (60 min) | End | Give up the address, start with Discover |
 
+**After a power cut, everybody asks at once.** A client repeats its Discover with longer and longer pauses (about 4, 8, 16, 32 seconds). If a protection in the switch (CoPP) limits DHCP, the crowd therefore gets smaller only slowly. Switch the areas on one after the other, and raise this limit in good time.
+
 A consequence: if the DHCP server dies, **nobody notices at first**. Computers with a lease go on working for at least half of the lease time. Only new ones and restarted ones have a problem. This is the reason why "it works for ten, but not for twenty".
 
 **The port gets another VLAN, but the PC keeps the old address.** The link never went down, so the PC noticed nothing. It keeps the lease of the old network, and nothing works. Switch the port off and on (`shutdown`, `no shutdown`), pull the cable for a moment, or type `ipconfig /release` and `/renew`.
@@ -264,6 +266,10 @@ If the client gets no answer at all, Windows and macOS give themselves an addres
 | 82 | Added by a switch or relay: **on which port** the client sits |
 | 121 | More static routes |
 | **150** | TFTP server for Cisco phones |
+
+**Starting from the network over several subnets:** if the boot server is **another** machine than the DHCP server, the relay needs a second `ip helper-address` for it. And old PCs (BIOS) need another start file than new ones (UEFI).
+
+**An address for the socket, not for the device:** a DHCP server can have a rule for the value of option 82. Then whatever is plugged in at port 7 always gets the same address. This is practical for machines that are often exchanged.
 
 **What an IP phone does after you plug it in:** (1) power by PoE. (2) The number of the voice VLAN, by CDP or LLDP-MED. (3) Address and gateway by DHCP, in the voice VLAN. (4) Option 150 or 66: where is the TFTP server? (5) Load the configuration file there. (6) Register at the telephone server. If it stops, the last step on its display tells you where to look.
 
@@ -371,6 +377,8 @@ One DHCP server is a single point of failure. The possibilities:
 | **Split scope** | Both give out different parts, often 80 % and 20 %. Simple. They do not know of each other |
 | **Failover, hot standby** | One works, the other takes over. They share the leases |
 | **Failover, load sharing** | Both work and share the leases |
+
+**With failover, tell the server when the partner is really dead.** If it only cannot be reached, the other one is careful. It gives out leases only for a short time, usually **1 hour** (**MCLT**, maximum client lead time), and may not use the free addresses of the partner. If the partner does not come back, set the state **partner down**. Then the living server owns the whole pool.
 
 In the relay, you enter both servers. The client takes the first offer.
 

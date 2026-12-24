@@ -269,6 +269,8 @@ Tracking in keepalived is a `vrrp_script` that runs, for example, a ping every 2
 
 **Two firewalls** need more than a common address. A firewall remembers all open connections in a **state table**. If the second one does not know them, all calls and downloads break at the change. So both compare their tables all the time (**session sync**), usually over an own cable, the **HA link** (high availability).
 
+**A VPN to such a pair:** the branches type the **virtual** address as the other end. After a change, they notice by *dead peer detection* that the tunnel is dead, and build a new one. This takes some seconds, unless both devices also share the state of the VPN.
+
 ### On Cisco devices
 
 HSRP on both routers (or layer 3 switches):
@@ -313,6 +315,8 @@ Vl10        10   110 P Active  local           10.1.0.3        10.1.0.1
 | Speak | Sends, takes part in the election | Normal for only about 10 seconds. A router that hears nobody goes on to Standby and Active. If it always comes back to Speak: messages are lost, or the port goes up and down |
 | **Standby** | The replacement | Good |
 | **Active** | Does the work | **Active on both?** They do not hear each other: split brain |
+
+**What is the third router good for?** If the active or the standby one dies, there is a free place. Then the third one goes to *Speak*, takes part in the election, and becomes the new standby.
 
 **VRRP** shows it like this (typical form):
 
@@ -415,7 +419,7 @@ Extra package: `sudo apt install keepalived`, then `sudo systemctl disable --now
 8. Preemption is not configured (HSRP: off by default).
 9. The gratuitous ARP did not arrive or was ignored. The PCs waited until their old entry expired. Real routers with a virtual MAC avoid this.
 10. Switch 1: root and active gateway for VLAN 1 to 3, secondary and standby for 4 to 6. Switch 2 the other way round. A bundle as trunk between them.
-11. The state table of the connections (**session sync**), the rules, the NAT table, VPN keys. Over an own cable (HA link).
+11. The state table of the connections (**session sync**), the rules, the NAT table, VPN keys. Over an own cable (HA link). After you switch it on, test it: compare the number of sessions on both, and force a change while an SSH session is open. It must survive.
 12. A power failure, a fire or water hits both. Separate power, separate rack or room, separate ways of the cables.
 
 </details>
