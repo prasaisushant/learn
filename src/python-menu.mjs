@@ -89,4 +89,13 @@ export const pythonGroups = [
       '48-load',
     ],
   },
+  {
+    label: 'Projects',
+    pages: [
+      '49-project-log-report',
+      '50-project-backup-checker',
+      '51-project-cloud-inventory',
+      '52-project-small-service',
+    ],
+  },
 ];

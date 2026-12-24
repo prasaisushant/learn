@@ -910,7 +910,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [locust: load tests in Python](https://docs.locust.io/)
 
 ```next
-You have reached the end of the lessons. You can build a program, take it apart, rebuild it while it is running, watch it, and say when it will break. Few people who program can do all of that.
-The festival went well, by the way. At 14:10, the ferry, the train and two buses arrived at the same time. The queue was six metres long, and it moved.
-/programming/python/ | The course overview
+That was the last lesson. You can build a program, take it apart, rebuild it while it is running, watch it, and say when it will break. Few people who program can do all of that.
+The festival went well, by the way. At 14:10, the ferry, the train and two buses arrived at the same time. The queue was six metres long, and it moved. Now it is your turn, with seven programs that somebody really needs. The first one begins with a file that nobody has ever opened.
+/programming/python/49-project-log-report/ | Project: log report
 ```
