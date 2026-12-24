@@ -47,7 +47,7 @@ export default defineConfig({
     quiz(),
     visuals(),
     starlight({
-      title: 'Infrastructure Notes',
+      title: 'Systems Notes',
       description:
         'Practical notes on Linux, networking, security, Kubernetes, DevOps and cloud.',
       customCss: ['./src/quiz/quiz.css', './src/visuals/visuals.css', './src/menu.css'],
