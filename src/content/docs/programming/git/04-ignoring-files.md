@@ -405,7 +405,7 @@ git status -s -uall
 5. **Look before you commit.** `git status -s | grep -v '^D  node_modules/'` must show only `.gitignore`.
 6. **Commit, and tell the team**: "After the next pull, `node_modules` is gone. Run `npm ci` once."
 
-Will the download be faster now? Only for the future. The 240 MB are still in the old commits. To remove them there, you must rewrite the history, and this has a price for everybody. The pages about [secrets](/programming/git/21-secrets/) and large repositories show both. This is why the ten lines of `.gitignore` belong into the **first** commit.
+Will the download be faster now? Only for the future. The 240 MB are still in the old commits. To remove them there, you must rewrite the history, and this has a price for everybody. The pages about [secrets](/programming/git/21-secrets/) and [large repositories](/programming/git/30-large-repositories/) show both. This is why the ten lines of `.gitignore` belong into the **first** commit.
 
 ## Demo lab
 

@@ -708,7 +708,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **`main` is always ready to deploy.** This rule is the reason for most of the others: branches, reviews, tests before the merge.
 - **Preview environments:** many teams start a complete test version for each branch, with an address such as `fix-412.preview.example.com`, and delete it with the branch. Names of branches therefore should not contain strange characters.
 - **Pipelines** work with a detached `HEAD`. `git branch --show-current` prints nothing there. The name comes from a variable, such as `GITHUB_REF_NAME` or `CI_COMMIT_BRANCH`.
-- **One branch per environment** (`dev`, `staging`, `prod`) looks natural and leads to trouble, because the branches drift apart. Directories are usually better. Git for infrastructure explains it.
+- **One branch per environment** (`dev`, `staging`, `prod`) looks natural and leads to trouble, because the branches drift apart. Directories are usually better. [Git for infrastructure](/programming/git/32-infrastructure/) explains it.
 
 ## Oral questions
 

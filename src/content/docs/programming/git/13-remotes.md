@@ -966,7 +966,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Mirrors:** `git clone --mirror` and `git push --mirror` copy all branches and tags exactly. Good for backups and for moving to another server. Careful: `--mirror` also deletes on the other side.
-- **Build systems** clone with `--depth 1`, only the last commit. Then `git describe` and `git merge-base` do not work as expected. Large repositories explains the choices.
+- **Build systems** clone with `--depth 1`, only the last commit. Then `git describe` and `git merge-base` do not work as expected. [Large repositories](/programming/git/30-large-repositories/) explains the choices.
 - **Do not use `git pull` on production servers** to deliver software. Local changes, conflicts and a visible `.git` folder are the usual accidents. Build a package once, and deliver that.
 - **Go modules, Python packages and Rust crates** can be fetched directly from Git addresses. Then a moved branch changes your build. Use tags or hashes: [Tags and releases](/programming/git/17-tags-and-releases/).
 

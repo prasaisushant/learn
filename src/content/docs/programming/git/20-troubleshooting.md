@@ -164,7 +164,7 @@ new mode 100755
 | `git diff` shows | Cause | Remedy |
 | --- | --- | --- |
 | `old mode 100644`, `new mode 100755` | Permissions | Set them right, or `git config core.fileMode false` |
-| The same lines as `-` and `+`, or `^M` at the end | Line endings of Windows (CRLF) and Unix (LF) | A `.gitattributes` with `* text=auto`: Configuration |
+| The same lines as `-` and `+`, or `^M` at the end | Line endings of Windows (CRLF) and Unix (LF) | A `.gitattributes` with `* text=auto`: [Configuration](/programming/git/26-configuration/) |
 | Really other content | A formatter in the editor, or another branch | `git restore .`, and check the settings of the editor |
 
 Test quickly whether it is only the spaces and line endings: `git diff --ignore-space-at-eol --stat`. If there is no output, it is.
@@ -249,7 +249,7 @@ And never use `sudo` with Git. If you need it, the owner is wrong.
 | `Could not resolve host` | The name was not found: network, VPN, proxy | `ping`, `git remote -v` |
 | `SSL certificate problem` | Your computer does not trust the certificate, often in company networks | Install the company's certificate. Never `http.sslVerify false` |
 | `The requested URL returned error: 403` | You are known, but not allowed. Or an old token | Renew the token |
-| `RPC failed`, `early EOF` | The connection broke off, often with large repositories | Try again, use SSH, or fetch less: Large repositories |
+| `RPC failed`, `early EOF` | The connection broke off, often with large repositories | Try again, use SSH, or fetch less: [Large repositories](/programming/git/30-large-repositories/) |
 | `Filename too long`, `invalid path` | Windows has other rules for names | `git config --global core.longpaths true`, or rename it |
 | `warning: LF will be replaced by CRLF` | Only information about line endings | `.gitattributes` |
 
@@ -314,7 +314,7 @@ size-garbage: 0 bytes
 | --- | --- | --- |
 | `git status` | Very many files, or a virus scanner | `git config core.fsmonitor true`, `core.untrackedCache true` |
 | `git log`, `git blame` | Long history without an index of commits | `git maintenance start` |
-| `git clone`, `git fetch` | Large files in the history | Large repositories |
+| `git clone`, `git fetch` | Large files in the history | [Large repositories](/programming/git/30-large-repositories/) |
 | Everything | The repository is on a network drive, or in WSL under `/mnt/c` | Move it to the local disk of the system |
 | `git commit` | A slow hook | `git commit --no-verify` as a test. Then repair the hook |
 

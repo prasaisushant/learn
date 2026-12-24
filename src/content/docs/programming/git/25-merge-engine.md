@@ -679,7 +679,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [git-merge-tree](https://git-scm.com/docs/git-merge-tree), [gitattributes](https://git-scm.com/docs/gitattributes)
 
 ```next
-You have seen everything: boxes, signs, packs, and the table with four lines that joins the work of millions of people. There is no magic left in Git. Lena thinks that this is a pity, but only for a moment.
-Then a letter comes. The Blue Cup is taking over a second company: 30 people, 60 repositories, Windows and Mac, their own rules, and nobody knows them. Mira asks: "How do we make sure that everybody does it right, without you standing beside them?"
-/programming/git/ | The course overview
+You can explain how a merge decides, and why a merge without a conflict can still be wrong.
+You have seen everything: boxes, signs, packs, and the table with four lines that joins the work of millions of people. There is no magic left in Git. Lena thinks that this is a pity, but only for a moment. Then a letter comes. The Blue Cup is taking over a second company: 30 people, 60 repositories, Windows and Mac, their own rules, and nobody knows them. Mira asks: "How do we make sure that everybody does it right, without you standing beside them?"
+/programming/git/26-configuration/ | Configuration and attributes
 ```

@@ -693,7 +693,7 @@ a008b0e Add menu
  1 file changed, 1 insertion(+)
 ```
 
-If the inner repository had commits, you would not simply delete it. The page about submodules shows what to do then.
+If the inner repository had commits, you would not simply delete it. The page about [submodules](/programming/git/29-submodules/) shows what to do then.
 
 Clean up with `bash ~/learn/labs/programming/git/01-what-is-git/teardown.sh`.
 

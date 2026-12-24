@@ -665,7 +665,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [gitrevisions](https://git-scm.com/docs/gitrevisions), [git-update-ref](https://git-scm.com/docs/git-update-ref), [git-update-index](https://git-scm.com/docs/git-update-index)
 
 ```next
-You know what a branch is: 41 bytes. You know what a commit is: a short text. Lena feels like somebody who has seen a magician from behind, and she likes it even better now.
+You know that a branch is 41 bytes, and can say for each command what it moves.
 Then you clone the old repository of the marketing department. 40 small text files. `Receiving objects: 3 percent, 212 MiB ...` The files together are 90 kilobytes. Where is all the rest?
 /programming/git/24-packs-and-transfer/ | Packs, garbage collection and transfer
 ```

@@ -102,13 +102,13 @@ Many repositories, many people, automation and audits.
 
 | Lesson | What you learn |
 | --- | --- |
-| Configuration and attributes | Levels, conditional files, aliases, line endings, `.gitattributes` |
-| Hooks | Checks before commits and pushes, hooks on the server |
-| Signed commits and supply chain | SSH and GPG signatures, what they prove and what not |
-| Submodules and subtrees | A repository in a repository, and its traps |
-| Large files and large repositories | Git LFS, sparse checkout, maintenance |
-| Running a Git server | Bare repositories over SSH, permissions, backup, moving |
-| Git for infrastructure | Repository layout, environments, GitOps, Git in pipelines |
+| [Configuration and attributes](/programming/git/26-configuration/) | Levels, conditional files, aliases, line endings, `.gitattributes` |
+| [Hooks](/programming/git/27-hooks/) | Checks before commits and pushes, hooks on the server |
+| [Signed commits and supply chain](/programming/git/28-signing/) | SSH and GPG signatures, what they prove and what not |
+| [Submodules and subtrees](/programming/git/29-submodules/) | A repository in a repository, and its traps |
+| [Large files and large repositories](/programming/git/30-large-repositories/) | Git LFS, sparse checkout, maintenance |
+| [Running a Git server](/programming/git/31-server/) | Bare repositories over SSH, permissions, backup, moving |
+| [Git for infrastructure](/programming/git/32-infrastructure/) | Repository layout, environments, GitOps, Git in pipelines |
 
 ### Interview preparation
 

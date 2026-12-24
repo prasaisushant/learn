@@ -179,7 +179,7 @@ Coffee 3.70
 | `100755` | A file that can be run |
 | `120000` | A symbolic link. The blob contains the target |
 | `040000` | A folder, so a tree |
-| `160000` | A commit of another repository: a submodule |
+| `160000` | A commit of another repository: a [submodule](/programming/git/29-submodules/) |
 
 There are no other permissions. Git does not store the owner or `rw-------`. And there is no entry for an empty folder, because a tree lists only what is there. This is why you need a `.gitkeep`.
 
@@ -638,7 +638,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Git: Planned breaking changes](https://git-scm.com/docs/BreakingChanges), for SHA-256 and Git 3.0
 
 ```next
-You have built a commit with your bare hands, and Lena has put the napkin in her purse.
-But something is still missing. The objects know each other, but nobody knows the **newest** one. How does Git find `main` among thousands of boxes? The answer is a file with 41 characters. You will write into it with `echo`, and nothing will explode. Probably.
+You read blobs, trees and commits, and have built a commit with your bare hands.
+The objects know each other, but nobody knows the **newest** one. How does Git find `main` among thousands of boxes? The answer is a file with 41 characters. You will write into it with `echo`, and nothing will explode. Probably.
 /programming/git/23-refs-and-index/ | References and the index
 ```

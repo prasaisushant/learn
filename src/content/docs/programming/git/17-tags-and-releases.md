@@ -170,7 +170,7 @@ The annotated tag shows its own part at the top: who made it, when, and the mess
 | | Annotated, `-a` | Lightweight |
 | --- | --- | --- |
 | Author, date, message | Yes | No |
-| Can be signed | Yes, with `-s`: Signing | No |
+| Can be signed | Yes, with `-s`: [Signing](/programming/git/28-signing/) | No |
 | `git describe` uses it | Yes | Only with `--tags` |
 | For | Versions | Notes for yourself |
 

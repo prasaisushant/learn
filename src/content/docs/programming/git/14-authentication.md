@@ -398,7 +398,7 @@ Host github-work
 
 You clone work projects with `git clone github-work:COMPANY/REPO.git`. `IdentitiesOnly yes` is important: SSH offers keys one after the other, and GitHub takes the **first** that it knows. Without this line, you are suddenly the wrong person and read: `Permission to COMPANY/REPO.git denied to PRIVATE-NAME`.
 
-The name and e-mail on the commit are changed separately. Configuration shows how Git does it by itself for each folder.
+The name and e-mail on the commit are changed separately. [Configuration](/programming/git/26-configuration/) shows how Git does it by itself for each folder.
 
 ### Machines: deploy keys
 

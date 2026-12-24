@@ -50,4 +50,16 @@ export const gitGroups = [
       '25-merge-engine',
     ],
   },
+  {
+    label: 'Git in production',
+    pages: [
+      '26-configuration',
+      '27-hooks',
+      '28-signing',
+      '29-submodules',
+      '30-large-repositories',
+      '31-server',
+      '32-infrastructure',
+    ],
+  },
 ];

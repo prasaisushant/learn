@@ -391,7 +391,7 @@ git status -s
 A  notes.txt
 ```
 
-The commit was refused, the `A` shows that the file is only prepared. How to give a hook to the whole team is in Hooks.
+The commit was refused, the `A` shows that the file is only prepared. How to give a hook to the whole team is in [Hooks](/programming/git/27-hooks/).
 
 **4. On the server.** GitHub has *secret scanning* and *push protection*: a push with a known pattern is refused before it is visible. It is free for public repositories. Everybody can turn it on for their own pushes. It is the most important line, because nobody can forget to install it.
 

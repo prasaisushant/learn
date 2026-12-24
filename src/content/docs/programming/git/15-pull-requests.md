@@ -398,7 +398,7 @@ The file `CODEOWNERS` says who has to look at what. The **last** line that fits 
 *.tf            @bluecup/platform
 ```
 
-Our practice server does the same with a small program that Git runs before it accepts something. It is a *hook*, and you will write your own ones in Hooks:
+Our practice server does the same with a small program that Git runs before it accepts something. It is a *hook*, and you will write your own ones in [Hooks](/programming/git/27-hooks/):
 
 ```bash
 cat ~/pr-lab/server.git/hooks/update

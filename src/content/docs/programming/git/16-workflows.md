@@ -236,7 +236,7 @@ environments/
   production/version   1.4.1
 ```
 
-This is how [GitOps](/devops/) works: a tool compares the folder with reality all the time. More in the page about Git for infrastructure.
+This is how [GitOps](/devops/) works: a tool compares the folder with reality all the time. More in the page about [Git for infrastructure](/programming/git/32-infrastructure/).
 
 ### One repository or many?
 

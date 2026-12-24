@@ -752,7 +752,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **`git show --remerge-diff MERGE`** shows what a person has decided by hand in a merge. It is the best way to review a merge commit.
 - **On GitHub**, simple conflicts can be solved in the browser. This makes a merge commit **from `main` into your branch**. Nobody has run the tests on it locally, so wait for the pipeline.
-- **Lock files:** configure Git so that it does not merge them line by line, and let the package manager write them again. See Configuration and attributes.
+- **Lock files:** configure Git so that it does not merge them line by line, and let the package manager write them again. See [Configuration and attributes](/programming/git/26-configuration/).
 - **Changes to databases:** two branches both create the file `0042_...sql`. Git sees two different names and no conflict. In the evening, two changes with the number 42 run. Many teams use timestamps instead of numbers.
 
 ## Oral questions

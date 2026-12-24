@@ -855,7 +855,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Nightly jobs** that commit the configuration of routers or databases use `git add -A`, and then `git diff --staged --quiet || git commit -m "..."`. `--quiet` prints nothing and only sets the exit code: 1 if there is a difference. So no empty commits are tried.
 - **Pipelines** check generated files with the same trick: create the files again, then run `git diff --exit-code`. If the exit code is not 0, somebody forgot to commit the new version.
-- **Checks before a commit** (hooks) should look at the index and not at the disk, because the index is what will be saved. The page about hooks shows it.
+- **Checks before a commit** (hooks) should look at the index and not at the disk, because the index is what will be saved. The page about [hooks](/programming/git/27-hooks/) shows it.
 
 ## Oral questions
 

@@ -242,7 +242,7 @@ aa1a35e Remove the video, it is too large
  1 file changed, 0 insertions(+), 0 deletions(-)
 ```
 
-You can only really get rid of it by rewriting the history, with `git filter-repo --strip-blobs-bigger-than 5M`, and with the whole price from [Secrets in the history](/programming/git/21-secrets/). What belongs into Git instead is in Large files.
+You can only really get rid of it by rewriting the history, with `git filter-repo --strip-blobs-bigger-than 5M`, and with the whole price from [Secrets in the history](/programming/git/21-secrets/). What belongs into Git instead is in [Large files](/programming/git/30-large-repositories/).
 
 ### What happens in a fetch?
 
@@ -339,7 +339,7 @@ Line 12
 
 `--missing=print` lists with a `?` what is not here. After looking at an old file, it is one less. Git has quietly got it.
 
-The third way is to have less in the **folder**: *sparse checkout*, in Large repositories. For the server, a filter must be allowed (`uploadpack.allowFilter`). GitHub and GitLab do so.
+The third way is to have less in the **folder**: *sparse checkout*, in [Large repositories](/programming/git/30-large-repositories/). For the server, a filter must be allowed (`uploadpack.allowFilter`). GitHub and GitLab do so.
 
 :::caution[Shallow and then more]
 A shallow clone that is updated again and again can become **more** expensive than a full one, because the server has to calculate a special border each time. Use `--depth` for clones that you throw away. For a clone that stays, use `--filter`. `git fetch --unshallow` turns a shallow one into a full one.
@@ -568,7 +568,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Limits:** GitHub refuses single files larger than 100 MB, and warns from 50 MB. A hook that stops everything above 5 MB saves you from the next party video: Hooks.
+- **Limits:** GitHub refuses single files larger than 100 MB, and warns from 50 MB. A hook that stops everything above 5 MB saves you from the next party video: [Hooks](/programming/git/27-hooks/).
 - **Caches in the pipeline:** some systems keep a clone and only fetch. This is fast, but then the folder must be cleaned properly: `git clean -ffdx`.
 - **Bitmaps:** servers prepare lists of which objects belong to which commit, so that a clone does not have to be calculated anew each time. `git repack -adb` makes them, for your own server.
 - **`git clone --bundle-uri`** gets the large, old part from a normal web server or CDN, and only the rest from Git.
@@ -602,7 +602,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [GitHub: About large files](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github)
 
 ```next
-The video is found: eleven seconds, Ben dancing on a table with a coffee filter on his head. He asks whether it could stay in the history. Mira says yes.
-One last question about the inside is open. Git joins two people's work in the same file, and nearly always gets it right, without understanding one word of it. And sometimes it gets it wrong, **without** a conflict. How does it decide?
+You measure what makes a repository large, and choose the right kind of clone.
+The video is found: eleven seconds, Ben dancing on a table with a coffee filter on his head. Mira says that it may stay. One last question about the inside is open: Git joins two people's work in the same file without understanding one word of it, and sometimes it gets it wrong **without** a conflict. How does it decide?
 /programming/git/25-merge-engine/ | Diff and merge inside
 ```

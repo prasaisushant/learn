@@ -751,7 +751,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **`git pull --rebase`** puts your commits, which are not pushed yet, on top of the news from the server. It avoids merge commits that say only "I was not quick enough". See [Remote repositories](/programming/git/13-remotes/).
 - **GitHub's button "Rebase and merge"** makes copies on `main`. Your local branch still has the originals, so delete it afterwards.
-- **Signatures** are lost when others rebase your commits: the copies are not signed by you. See Signed commits.
+- **Signatures** are lost when others rebase your commits: the copies are not signed by you. See [Signed commits](/programming/git/28-signing/).
 - **Stacks of small pull requests** (the second one builds on the first) are held together with rebase. `git rebase --update-refs` moves all signs in between, too.
 
 ## Oral questions

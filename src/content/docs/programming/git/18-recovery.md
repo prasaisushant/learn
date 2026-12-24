@@ -717,7 +717,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Backups** still matter: a clone has no pull requests, no issues and no reflog of the server. How to back up a server is in Running a Git server.
+- **Backups** still matter: a clone has no pull requests, no issues and no reflog of the server. How to back up a server is in [Running a Git server](/programming/git/31-server/).
 - **Turn on the diary on your own server:** bare repositories have none by default. `git config core.logAllRefUpdates true` there, and a push with force can always be found.
 - **Checks on receipt:** `git config --global transfer.fsckObjects true` makes Git examine everything that comes in through a fetch or push. Damaged things are then refused at the door.
 

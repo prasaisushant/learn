@@ -806,7 +806,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Reviews:** a change of 200 lines in four clean commits is read. One of 900 lines gets the comment "looks good". See [Pull requests and reviews](/programming/git/15-pull-requests/).
-- **Change management:** many companies need a ticket for each change in production. A trailer such as `Refs: CHG-2041`, checked by a hook, makes the link without extra work.
+- **Change management:** many companies need a ticket for each change in production. A trailer such as `Refs: CHG-2041`, checked by a [hook](/programming/git/27-hooks/), makes the link without extra work.
 - **Templates:** `git config commit.template .gitmessage` puts a form into the editor, for example with the questions "Why?" and "How can it be taken back?"
 - **Automatic commits** need good messages, too: "Update shop to 1.8.2 (build 3312)" and not "automatic commit".
 
