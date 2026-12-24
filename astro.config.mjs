@@ -7,6 +7,7 @@ import visuals from './src/visuals/integration.mjs';
 import { linuxGroups } from './src/linux-menu.mjs';
 import { networkingGroups } from './src/networking-menu.mjs';
 import { gitGroups } from './src/git-menu.mjs';
+import { bashGroups } from './src/bash-menu.mjs';
 import { pythonGroups } from './src/python-menu.mjs';
 import { goGroups } from './src/go-menu.mjs';
 import { rustGroups } from './src/rust-menu.mjs';
@@ -66,6 +67,7 @@ export default defineConfig({
             'programming',
             'programming/01-languages',
             groupedSection('Git', 'programming/git', gitGroups),
+            groupedSection('Bash', 'programming/bash', bashGroups),
             groupedSection('Python', 'programming/python', pythonGroups),
             groupedSection('Go', 'programming/go', goGroups),
             groupedSection('Rust', 'programming/rust', rustGroups),

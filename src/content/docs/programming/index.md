@@ -16,7 +16,7 @@ language builds, starts, uses memory and fails.
 | Topic | What it covers | Common tools |
 | --- | --- | --- |
 | [Git](/programming/git/) | Commits, branches, merge and rebase, conflicts, undoing mistakes, hooks | Git, GitHub, GitLab |
-| Bash | Quoting, exit codes, pipelines, functions, traps, safe scripts | Bash, ShellCheck |
+| [Bash](/programming/bash/) | Quoting, exit codes, pipelines, functions, traps, safe scripts | Bash, ShellCheck |
 | APIs | HTTP methods, status codes, authentication, paging, retries, webhooks | REST, gRPC, OpenAPI, `curl`, `jq` |
 | Data formats | JSON, YAML, TOML, schemas and their traps | `jq`, `yq`, JSON Schema |
 | Testing | Unit and integration tests, test doubles, tests in the pipeline | pytest, `go test`, Bats |
