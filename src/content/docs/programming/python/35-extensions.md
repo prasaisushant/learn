@@ -823,5 +823,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You know the machine now, from the label on an object to the machine code. When something is slow or grows, you do not guess any more.
 And now? All of this runs on your computer. Mira wants the report as a web page, for all four branches, day and night, with updates while guests are ordering. "It has to run," she says. That is a different sport.
-/programming/python/ | The course overview
+/programming/python/36-web-services/ | Web services
 ```

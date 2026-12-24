@@ -1,0 +1,13 @@
+[project]
+name = "cup-menu"
+version = "0.3.0"
+description = "The menu of the Blue Cup"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+cup-menu = "cup_menu:main"
+
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"

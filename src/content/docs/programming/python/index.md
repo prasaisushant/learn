@@ -92,10 +92,10 @@ A lesson with a link is ready to read. The others follow in this order.
 
 | Lesson | What you learn |
 | --- | --- |
-| Web services | FastAPI, workers, health checks, graceful stop |
-| Packaging | `pyproject.toml`, wheels, a private package index |
-| Containers | Small images, memory limits, signals, non-root users |
-| Security | Unsafe input, `pickle`, secrets, dependency scans |
+| [Web services](/programming/python/36-web-services/) | FastAPI, workers, health checks, graceful stop |
+| [Packaging](/programming/python/37-packaging/) | `pyproject.toml`, wheels, a private package index |
+| [Containers](/programming/python/38-containers/) | Small images, memory limits, signals, non-root users |
+| [Security](/programming/python/39-security/) | Unsafe input, `pickle`, secrets, dependency scans |
 
 ### Stage 8: Complex systems
 

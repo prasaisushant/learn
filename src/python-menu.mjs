@@ -66,4 +66,13 @@ export const pythonGroups = [
       '35-extensions',
     ],
   },
+  {
+    label: 'Production',
+    pages: [
+      '36-web-services',
+      '37-packaging',
+      '38-containers',
+      '39-security',
+    ],
+  },
 ];

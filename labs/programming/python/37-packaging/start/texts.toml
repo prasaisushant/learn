@@ -1,0 +1,14 @@
+[en]
+title = "The Blue Cup"
+total = "Total"
+thanks = "Thank you!"
+
+[de]
+title = "Die Blaue Tasse"
+total = "Summe"
+thanks = "Vielen Dank!"
+
+[fr]
+title = "La Tasse Bleue"
+total = "Total"
+thanks = "Merci beaucoup !"
