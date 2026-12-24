@@ -68,11 +68,11 @@ One project, many people and many computers.
 
 | Lesson | What you learn |
 | --- | --- |
-| Remote repositories | `clone`, `fetch`, `pull`, `push`, remote-tracking branches |
-| SSH keys, tokens and access | Proving who you are, several accounts, deploy keys |
-| Pull requests and reviews | Forks, reviews, protected branches, the three merge buttons |
-| Team workflows | Trunk-based development, GitHub flow, Gitflow, release branches |
-| Tags and releases | Annotated tags, version numbers, `git describe`, release notes |
+| [Remote repositories](/programming/git/13-remotes/) | `clone`, `fetch`, `pull`, `push`, remote-tracking branches |
+| [SSH keys, tokens and access](/programming/git/14-authentication/) | Proving who you are, several accounts, deploy keys |
+| [Pull requests and reviews](/programming/git/15-pull-requests/) | Forks, reviews, protected branches, the three merge buttons |
+| [Team workflows](/programming/git/16-workflows/) | Trunk-based development, GitHub flow, Gitflow, release branches |
+| [Tags and releases](/programming/git/17-tags-and-releases/) | Annotated tags, version numbers, `git describe`, release notes |
 
 ### Stage 4: Rescue and investigation
 

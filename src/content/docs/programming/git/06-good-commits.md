@@ -337,7 +337,7 @@ feat(api)!: remove the old order format
 | `(shop)` | The part of the project. It may be left out |
 | `!` | Something changes that others rely on. They must react |
 
-The advantage: a program can calculate the next version number and write the release notes (Tags and releases). The price: nine characters less for the headline, and discussions about whether something is a `chore`. Decide it once per repository, and then keep to it. It does not replace the "why".
+The advantage: a program can calculate the next version number and write the release notes ([Tags and releases](/programming/git/17-tags-and-releases/)). The price: nine characters less for the headline, and discussions about whether something is a `chore`. Decide it once per repository, and then keep to it. It does not replace the "why".
 
 ### Divide a commit afterwards
 
@@ -805,7 +805,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Reviews:** a change of 200 lines in four clean commits is read. One of 900 lines gets the comment "looks good". See Pull requests and reviews.
+- **Reviews:** a change of 200 lines in four clean commits is read. One of 900 lines gets the comment "looks good". See [Pull requests and reviews](/programming/git/15-pull-requests/).
 - **Change management:** many companies need a ticket for each change in production. A trailer such as `Refs: CHG-2041`, checked by a hook, makes the link without extra work.
 - **Templates:** `git config commit.template .gitmessage` puts a form into the editor, for example with the questions "Why?" and "How can it be taken back?"
 - **Automatic commits** need good messages, too: "Update shop to 1.8.2 (build 3312)" and not "automatic commit".

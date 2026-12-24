@@ -366,7 +366,7 @@ You have pushed your branch, and only you use it. After the rebase, the server r
 git push --force-with-lease
 ```
 
-`--force` overwrites, whatever is there. `--force-with-lease` overwrites **only if the server still has what you saw last**. If a colleague has pushed something meanwhile, it stops. The page about remote repositories shows both.
+`--force` overwrites, whatever is there. `--force-with-lease` overwrites **only if the server still has what you saw last**. If a colleague has pushed something meanwhile, it stops. The page about [remote repositories](/programming/git/13-remotes/) shows both.
 
 ### Start from another place: `--onto`
 
@@ -749,7 +749,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **`git pull --rebase`** puts your commits, which are not pushed yet, on top of the news from the server. It avoids merge commits that say only "I was not quick enough". See Remote repositories.
+- **`git pull --rebase`** puts your commits, which are not pushed yet, on top of the news from the server. It avoids merge commits that say only "I was not quick enough". See [Remote repositories](/programming/git/13-remotes/).
 - **GitHub's button "Rebase and merge"** makes copies on `main`. Your local branch still has the originals, so delete it afterwards.
 - **Signatures** are lost when others rebase your commits: the copies are not signed by you. See Signed commits.
 - **Stacks of small pull requests** (the second one builds on the first) are held together with rebase. `git rebase --update-refs` moves all signs in between, too.

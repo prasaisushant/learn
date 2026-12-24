@@ -22,4 +22,14 @@ export const gitGroups = [
       '12-rewriting',
     ],
   },
+  {
+    label: 'Working with others',
+    pages: [
+      '13-remotes',
+      '14-authentication',
+      '15-pull-requests',
+      '16-workflows',
+      '17-tags-and-releases',
+    ],
+  },
 ];

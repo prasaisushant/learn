@@ -860,7 +860,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Release notes** are often made from `git log LAST_RELEASE..HEAD --format='- %s'`. See Tags and releases.
+- **Release notes** are often made from `git log LAST_RELEASE..HEAD --format='- %s'`. See [Tags and releases](/programming/git/17-tags-and-releases/).
 - **In an incident**, start with `git log --since=... --stat` on the repository of the affected service, **and** on those of its neighbours: network, DNS, shared modules.
 - **Pipelines often have only the last commit** (a "shallow clone"). `git log` then shows one line, and `HEAD~1` fails with `unknown revision`. The page about transfer explains it.
 - **On GitHub**, the button "History" of a file, and the address `.../compare/A...B` show the same information for people without a clone.

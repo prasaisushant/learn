@@ -382,7 +382,7 @@ Tea 2.90
 The first `ls` prints nothing, because the only visible file was gone. Then it is back.
 
 :::caution[Not a backup by itself]
-`.git` is on the same disk as your files. If the disk dies, both die. Only a copy on another computer helps. This is what remote repositories are for.
+`.git` is on the same disk as your files. If the disk dies, both die. Only a copy on another computer helps. This is what [remote repositories](/programming/git/13-remotes/) are for.
 :::
 
 ### A snapshot, not a list of changes

@@ -1,0 +1,773 @@
+---
+title: SSH keys, tokens and access
+description: Prove who you are to a Git server with SSH keys or tokens, use several accounts on one computer, and give machines only the access they need.
+sidebar:
+  label: SSH keys, tokens, access
+  order: 14
+---
+
+*Tested with Git 2.53.0 and OpenSSH 10.2 on Ubuntu 26.04. The parts about GitHub follow its documentation and were not run here. Time: about 90 minutes with the lab.*
+
+```story
+Asha sends you the address. `git clone`, user name, password. The password is correct, you use it every day in the browser. The answer: `Password authentication is not supported`.
+"Of course not", says Asha. "And that is good. How many computers know your password by now?" You count: the laptop, the build server, the old machine in the harbour branch ...
+Then she shows you a trick that sounds impossible: proving that you know a secret, without ever saying it.
+```
+
+```guess
+? You put your key on GitHub, so that it recognises you. Which part do you give away?
+- The private key
++ The public key
+- Both, otherwise it cannot compare
+! The public one is like a padlock. You may give away as many padlocks as you like. Only your key opens them.
+```
+
+## The basics first
+
+### Two questions that are often mixed up
+
+1. **Who are you?** (Authentication.) The server wants a proof.
+2. **What are you allowed to do?** (Authorisation.) Read? Write? In which repository?
+
+And a third thing that has nothing to do with either: `user.name` and `user.email`. This is only the text on the commit. You could write "Father Christmas" there. The server does not use it to check who is pushing.
+
+### The padlock and the key
+
+```scene
+title Prove it without saying it
+you laptop 8,0.6 "You" "with the private key"
+srv server 90,0.6 "Server" "with your public key"
+step Once, at the beginning, you give the server your **public** key, the open padlock. | you>srv "padlock" blue | hi srv
+step Later, you want to come in. The server sends something that changes every time, so that nobody can use an old answer again. | srv>you "a new task" purple | hi you
+step Your computer signs it with the **private** key. This key never leaves your computer. | you>srv "signature" green | hi you
+step The server checks the signature with your public key. It fits, so it can only be you. | srv>you "come in" green | hi srv
+```
+
+A password is a secret that you **tell** each time. A key is a secret that you only **use**. Even if somebody listens, or if the server is stolen: your private key is not there.
+
+### Make your key
+
+```bash norun
+ssh-keygen -t ed25519 -C "you@laptop"
+```
+
+- `-t ed25519` is the type, the usual one today: short, fast and safe.
+- `-C` is a comment. Write the computer into it. In two years, you will want to know which key to delete.
+- It asks for a file. Press Enter for the usual place, `~/.ssh/id_ed25519`.
+- It asks for a **passphrase**. Take one. It locks the key file itself, so a stolen laptop is not yet a stolen key.
+
+You get two files:
+
+| File | What it is | Who may see it |
+| --- | --- | --- |
+| `id_ed25519` | The private key | Only you. Never copy it, never send it, never commit it |
+| `id_ed25519.pub` | The public key, one line of text | Everybody |
+
+Then you give the public one to the server. On GitHub: your picture, **Settings**, **SSH and GPG keys**, **New SSH key**, and paste the line from `cat ~/.ssh/id_ed25519.pub`. Test it with:
+
+```bash norun
+ssh -T git@github.com
+```
+
+It answers `Hi NAME! You've successfully authenticated, but GitHub does not provide shell access.` This sounds like an error, but it is the success message. `-T` means: do not open a terminal, we only want to say hello.
+
+:::tip[First visit?]
+Make the key, put the `.pub` file on GitHub, use addresses that begin with `git@`. That is all that most people need. Come back for the rest when you have a second account, or a machine that must read your code.
+:::
+
+## Why this matters
+
+A developer needs a build server to read one repository. They make a token of their own account, with all rights and without an end date, and write it into the address: `https://TOKEN@github.com/...`. It works.
+
+The address stands in `.git/config`, so it is also in the backup, in the container image and in the log of the build, which can be read by the whole company. Three years later, the developer has left. The image is published by mistake. Within minutes, somebody has write access to **all 140 repositories** in which the developer once worked.
+
+A key that could only read this one repository would have been an unpleasant afternoon, and not a catastrophe. The rule of the whole page: **as little access as possible, for as short a time as possible.**
+
+## Objectives
+
+After this page you can:
+
+- explain how a key pair proves who you are
+- make keys, use the agent, and write a clean `~/.ssh/config`
+- recognise the right server by its fingerprint
+- choose between SSH keys and tokens, and store tokens safely
+- use a private and a work account on the same computer
+- give machines access with a deploy key or a short-lived token
+- find the cause of `Permission denied (publickey)`
+
+## Prerequisites
+
+- [Remote repositories](/programming/git/13-remotes/)
+- For the details of SSH itself: [SSH](/linux/12-ssh/) in the Linux notes. This page explains everything that Git needs.
+
+## Mental model
+
+```mermaid
+flowchart LR
+  U["You, or a machine"] --> A{"How do you<br/>prove it?"}
+  A -->|"git@..."| K["SSH key"]
+  A -->|"https://..."| T["Token"]
+  K --> W["Who is it?<br/>the account that owns<br/>the key or token"]
+  T --> W
+  W --> R{"What may it do<br/>in this repository?"}
+  R -->|"read"| P["clone, fetch"]
+  R -->|"write"| Q["push"]
+```
+
+With both ways, the server first finds the **owner**, and then looks up the rights. So "access denied" has two very different causes: it does not know you, or it knows you and says no.
+
+## In depth
+
+### A server to practise with
+
+The lab has a tiny SSH server that behaves like GitHub, only on your own computer. It needs the package `openssh-server`:
+
+```bash norun
+sudo apt install openssh-server
+```
+
+Start it:
+
+```bash
+git config --global user.name "You"
+git config --global user.email "you@example.com"
+git config --global init.defaultBranch main
+bash ~/learn/labs/programming/git/14-authentication/setup.sh
+```
+
+```text
+The server is listening on 127.0.0.1, port 2222.
+Repository: menu.git
+```
+
+`127.0.0.1` is always your own computer. A port is the number of a door. SSH normally uses 22, our server uses 2222.
+
+Try to come in without a key:
+
+```bash norun
+git clone ssh://127.0.0.1:2222/menu.git ~/try
+```
+
+```text title="Example run"
+The authenticity of host '[127.0.0.1]:2222 ([127.0.0.1]:2222)' can't be established.
+ED25519 key fingerprint is: SHA256:0lv/FgvnTmTEkVJFwqYx8O9y7ec5sd/CPZHc093lri4
+This key is not known by any other names.
+Are you sure you want to continue connecting (yes/no/[fingerprint])?
+```
+
+### Is this the right server?
+
+This question is about the **other** direction: not who you are, but who the server is. It also has a key pair. The **fingerprint** is the short form of its public key.
+
+If you type `yes` without looking, you might give your work to a stranger who sits in between. For GitHub, compare with [the published list](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints). For the type Ed25519, it is:
+
+```text title="GitHub, Ed25519"
+SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU
+```
+
+Instead of `yes`, you can paste the expected fingerprint. Then SSH compares it for you. On our own server, we can ask directly:
+
+```bash
+ssh-keygen -lf ~/ssh-lab/server/host_key.pub
+```
+
+```text title="Example run"
+256 SHA256:0lv/FgvnTmTEkVJFwqYx8O9y7ec5sd/CPZHc093lri4 lab server (ED25519)
+```
+
+`-l` shows the fingerprint, `-f` names the file. The parts are: length in bits, fingerprint, comment, type. After `yes`, SSH writes the key into `~/.ssh/known_hosts` and does not ask again. If the server ever has **another** key, SSH refuses loudly, with `REMOTE HOST IDENTIFICATION HAS CHANGED`. Then find out why before you delete the old line: a new server, or somebody in between?
+
+### One key for each purpose, and a clean config
+
+Make a key for this server. For the exercise only, we leave the passphrase empty (`-N ''`), and `-f` gives it a name of its own:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C "you@laptop" -f ~/.ssh/lab_you
+```
+
+```text title="Example run"
+Generating public/private ed25519 key pair.
+Your identification has been saved in /home/you/.ssh/lab_you
+Your public key has been saved in /home/you/.ssh/lab_you.pub
+The key fingerprint is:
+SHA256:bSofY4ye9oDubSFYKNNUoT+q8h6I8T8QU2GZdHnAQG8 you@laptop
+The key's randomart image is:
++--[ED25519 256]--+
+|   +OBoo         |
+|  .o+oo .        |
+| o.o  E.         |
+|o =...   .       |
+|.o =o   S o      |
+|.+o..o.o o       |
+|o +...+.*        |
+|.. +.oo* o       |
+|ooo.+++.o        |
++----[SHA256]-----+
+```
+
+The picture is the fingerprint for the eye: people notice a different picture more easily than a different letter. You do not need it.
+
+```bash
+ls -l ~/.ssh
+cat ~/.ssh/lab_you.pub
+```
+
+```text title="Example run"
+total 8
+-rw------- 1 you you 399 Dec 24 10:27 lab_you
+-rw-r--r-- 1 you you  92 Dec 24 10:27 lab_you.pub
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHtHeASgdj8CF9aC/p/3regXhwkhpOPUDSG6wqpK8EQL you@laptop
+```
+
+`-rw-------` means: only you can read and write it. SSH insists on this for private keys. The public line has three parts: type, key, comment.
+
+Give the public key to the server. On GitHub, you paste it into a form. Here, a script plays the form:
+
+```bash
+cd ~/learn/labs/programming/git/14-authentication
+bash server.sh add-key ~/ssh-lab/server you write ~/.ssh/lab_you.pub
+```
+
+```text
+Added: this key belongs to you (write).
+```
+
+Now tell SSH which key belongs to which server. This is what the file `~/.ssh/config` is for:
+
+```bash
+cat >> ~/.ssh/config <<'EOT'
+Host lab-git
+    HostName 127.0.0.1
+    Port 2222
+    IdentityFile ~/.ssh/lab_you
+    IdentitiesOnly yes
+EOT
+```
+
+| Line | Meaning |
+| --- | --- |
+| `Host lab-git` | A nickname. The lines below are used when you write this name |
+| `HostName` | The real address |
+| `Port` | The door |
+| `IdentityFile` | Which private key to use |
+| `IdentitiesOnly yes` | **Only** this key. Otherwise, SSH may offer all others that it finds first |
+
+```bash
+ssh -T lab-git
+cd ~/ssh-lab
+git clone lab-git:menu.git you
+```
+
+```text
+Hi you! You've successfully authenticated, but this server does not provide shell access.
+Cloning into 'you'...
+remote: Enumerating objects: 3, done.
+remote: Counting objects: 100% (3/3), done.
+remote: Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
+Receiving objects: 100% (3/3), done.
+```
+
+The nickname stands in front of the colon, where GitHub has `git@github.com`. In our server, you log in under your own name, so there is no `git@`.
+
+### How does `git@github.com` know that it is you?
+
+Millions of people log in there with the same user name, `git`. The name says nothing. The **key** decides. Our server does it in the same way. Look at its list:
+
+```bash
+cut -c1-150 ~/ssh-lab/server/authorized_keys
+```
+
+```text title="Example run"
+restrict,command="bash /home/you/learn/labs/programming/git/14-authentication/serve.sh /home/you/ssh-lab/server/repos you write" ssh-ed25519 AAAAC3Nza
+```
+
+Each key has its own line. `command="..."` means: whoever comes with this key gets exactly this program, whatever they ask for. The program is told the name that belongs to the key (`you`) and the right (`write`). `restrict` forbids everything else, such as a terminal.
+
+This explains two things:
+
+- Each public key can belong to only **one** account on GitHub. If two accounts had the same, it could not know who is there. The message is `Key is already in use`.
+- The commit author can be Lena, although you push. The key says who **pushes**, the commit says who **wrote** it.
+
+### The agent: type the passphrase only once
+
+A passphrase for every push is annoying, so people leave it out. The **agent** is a program that keeps the unlocked key in memory until you log out:
+
+```bash
+eval "$(ssh-agent -s)"
+ssh-add ~/.ssh/lab_you
+ssh-add -l
+ssh-agent -k
+```
+
+```text title="Example run"
+Agent pid 30276
+Identity added: /home/you/.ssh/lab_you (you@laptop)
+256 SHA256:bSofY4ye9oDubSFYKNNUoT+q8h6I8T8QU2GZdHnAQG8 you@laptop (ED25519)
+unset SSH_AUTH_SOCK;
+unset SSH_AGENT_PID;
+echo Agent pid 30276 killed;
+```
+
+`ssh-agent -s` prints a few settings, and `eval` runs them in your shell, so that SSH finds the agent. `ssh-add` gives it a key, `ssh-add -l` lists them, `ssh-agent -k` ends it. On a desktop, an agent usually runs already, and `ssh-add` is enough. `ssh-add -t 8h` forgets the key after eight hours.
+
+:::caution
+`ForwardAgent yes` lends your agent to the server on which you log in. Whoever is the administrator there can use your key while you are connected. Never put it under `Host *`.
+:::
+
+### HTTPS and tokens
+
+The other way: addresses with `https://`. Instead of a password, you use a **token**, a long random text that the server has made for you. It is still a secret that you tell. But it is better than a password:
+
+- It is only for one purpose, and you can delete it alone.
+- It has an end date.
+- It can have fewer rights than you.
+
+GitHub has two kinds of personal tokens:
+
+| | Fine-grained | Classic |
+| --- | --- | --- |
+| Begins with | `github_pat_` | `ghp_` |
+| Repositories | The ones you choose | All that you can reach |
+| Rights | Separately, read or write | Large groups, such as `repo` |
+| Owner | One person or one organisation | Everything of yours |
+| When? | The normal case | Only if the other kind cannot do it, for example for some package registries |
+
+You make one under **Settings**, **Developer settings**, **Personal access tokens**. For cloning and pushing, it needs the right **Contents**: read, or read and write. GitHub shows the token **once**. It deletes tokens that nobody has used for a year.
+
+The beginning is not decoration. Search programs recognise `ghp_` or `github_pat_`, and warn if somebody publishes such a text by mistake.
+
+When Git asks, type your user name, and as the password, the token.
+
+### Where does Git keep the token?
+
+Git asks a **credential helper**. There are several, and one of them is a trap. Look at it with an invented token:
+
+```bash
+git config --global credential.helper store
+printf '%s\n' protocol=https host=git.example.com username=you password=not-a-real-token | git credential approve
+cat ~/.git-credentials
+```
+
+```text
+https://you:not-a-real-token@git.example.com
+```
+
+`git credential approve` says: "this worked, remember it". Git does the same by itself after each successful login. And there it is, **readable for every program** that runs under your name.
+
+| Helper | Where | For |
+| --- | --- | --- |
+| `store` | A text file, unprotected | Better never |
+| `cache --timeout=3600` | Only in memory, for one hour | Servers without a desktop |
+| `libsecret`, `osxkeychain`, `manager` | The password store of Linux, macOS, Windows | Your own computer |
+
+Clean up:
+
+```bash
+rm ~/.git-credentials
+git config --global credential.helper 'cache --timeout=3600'
+```
+
+GitHub's own command line program is the most comfortable: `gh auth login` opens the browser, gets a token and enters itself as the helper.
+
+### SSH or HTTPS?
+
+| Situation | Choice |
+| --- | --- |
+| Your own computer | SSH key with a passphrase, or `gh auth login` |
+| The network lets only web traffic through | HTTPS. Or SSH through port 443: GitHub offers `ssh.github.com` for this |
+| A pipeline at GitHub Actions | The built-in `GITHUB_TOKEN`. It ends with the job |
+| Another machine that needs one repository | A deploy key |
+| A machine or a bot that needs several | A GitHub App: rights for each repository, and tokens that live for one hour |
+
+### Two accounts on one computer
+
+You have a private and a work account. Two keys, two nicknames:
+
+```text title="~/.ssh/config"
+Host github.com
+    User git
+    IdentityFile ~/.ssh/id_private
+    IdentitiesOnly yes
+
+Host github-work
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/id_work
+    IdentitiesOnly yes
+```
+
+You clone work projects with `git clone github-work:COMPANY/REPO.git`. `IdentitiesOnly yes` is important: SSH offers keys one after the other, and GitHub takes the **first** that it knows. Without this line, you are suddenly the wrong person and read: `Permission to COMPANY/REPO.git denied to PRIVATE-NAME`.
+
+The name and e-mail on the commit are changed separately. Configuration shows how Git does it by itself for each folder.
+
+### Machines: deploy keys
+
+A **deploy key** is an SSH key that belongs to **one repository**, not to a person. It can read, and only if you explicitly allow it, also write. Let us make one for the harbour's menu screen, which only has to read:
+
+```bash
+ssh-keygen -q -t ed25519 -N '' -C "screen@harbour" -f ~/.ssh/lab_deploy
+cd ~/learn/labs/programming/git/14-authentication
+bash server.sh add-key ~/ssh-lab/server screen-harbour read ~/.ssh/lab_deploy.pub
+GIT_SSH_COMMAND='ssh -i ~/.ssh/lab_deploy -o IdentitiesOnly=yes -p 2222' git clone -q 127.0.0.1:menu.git ~/screen
+cd ~/screen
+echo "Free coffee!" >> menu.txt
+git commit -q -am "Free coffee for all"
+GIT_SSH_COMMAND='ssh -i ~/.ssh/lab_deploy -o IdentitiesOnly=yes -p 2222' git push
+```
+
+```text
+Added: this key belongs to screen-harbour (read).
+ERROR: Permission to menu.git denied to screen-harbour.
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+```
+
+`-q` makes `ssh-keygen` quiet. `GIT_SSH_COMMAND` tells Git which SSH command to use, just for this one call. That is practical in scripts, without a change in `~/.ssh/config`. `-i` names the key.
+
+Reading works, writing does not. If the screen is stolen, somebody has a menu. A key for a machine has no passphrase, because nobody is there to type it. That is exactly why it may only do so little.
+
+### `Permission denied (publickey)`: search in order
+
+`-v` makes SSH talk. The important lines:
+
+```bash
+ssh -vT lab-git 2>&1 | grep -E 'Offering|accepts|Authenticated|Hi '
+```
+
+```text title="Example run"
+debug1: Offering public key: /home/you/.ssh/lab_you ED25519 SHA256:bSofY4ye9oDubSFYKNNUoT+q8h6I8T8QU2GZdHnAQG8 explicit
+debug1: Server accepts key: /home/you/.ssh/lab_you ED25519 SHA256:bSofY4ye9oDubSFYKNNUoT+q8h6I8T8QU2GZdHnAQG8 explicit
+Authenticated to 127.0.0.1 ([127.0.0.1]:2222) using "publickey".
+Hi you! You've successfully authenticated, but this server does not provide shell access.
+```
+
+`debug1:` marks the messages of `-v`. "Offering" is what your computer suggests, "Server accepts" is the answer. `explicit` means that the key stands in your config. If there is no "accepts" line, the server does not know the key.
+
+| Question | Command | Typical cause |
+| --- | --- | --- |
+| Is the address right? | `git remote -v` | A typing mistake, or HTTPS instead of SSH |
+| Which settings are used? | `ssh -G lab-git` | The nickname fits another block |
+| Which key is offered? | `ssh -vT HOST` | None, or the wrong one |
+| May SSH read the file? | `ls -l ~/.ssh` | `UNPROTECTED PRIVATE KEY FILE`: do `chmod 600` |
+| Who am I for the server? | `ssh -T HOST` | Another account than you thought |
+
+Read the message exactly:
+
+- `Permission denied (publickey)`: the server **does not know you**. Search at the key.
+- `Permission to X denied to NAME`: it **knows you**, as NAME, but NAME may not do this. Search at the account and its rights.
+- `Repository not found`: a typing mistake, **or** you may not see it. GitHub does not say which, on purpose: even the information "this private repository exists" is a secret.
+
+## Worked example
+
+**Problem:** a colleague leaves the company. What has to be done with Git?
+
+1. **Collect the ways in.** The account, its SSH keys, its tokens, and everything that was made *with* this account: pipelines, bots, servers.
+2. **Take the account out of the organisation.** With this, all its keys and tokens lose access to the company's private repositories at once.
+3. **What will break now?** Everything that secretly used the person's token. This is the painful moment, and it shows why machines need their own access.
+4. **Shared secrets** that the person has **seen** (deploy keys, passwords in the CI settings) must be replaced. You can take back an account, but not knowledge.
+5. **Look at the deploy keys** of the repositories: is there one that nobody can explain? The comment (`-C`) decides whether this takes one minute or one day.
+6. **Clones on private computers** cannot be taken back by technical means. This is a matter for the contract.
+
+The result for the next time: people log in as people, machines as machines, and both can be removed separately.
+
+## Demo lab
+
+The files are in [`labs/programming/git/14-authentication`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/14-authentication). If you have followed the page, the server is running, and `lab_you`, `lab_deploy` and `lab-git` are ready. Otherwise do these steps first.
+
+1. In `~/ssh-lab/you`, add a line `Tea 2.90` to the menu, commit and push it.
+2. Add a second nickname `lab-deploy` to `~/.ssh/config`, which uses `lab_deploy`.
+3. Clone with it into `~/ssh-lab/deploy`. Try to push something. It must be refused.
+4. Run `check.sh`. Expected: `7 of 7 correct`.
+
+<details>
+<summary>Solution</summary>
+
+```bash
+cd ~/ssh-lab/you
+echo "Tea 2.90" >> menu.txt
+git commit -q -am "Sell tea"
+git push -q
+cat >> ~/.ssh/config <<'EOT'
+Host lab-deploy
+    HostName 127.0.0.1
+    Port 2222
+    IdentityFile ~/.ssh/lab_deploy
+    IdentitiesOnly yes
+EOT
+git clone -q lab-deploy:menu.git ~/ssh-lab/deploy
+cd ~/ssh-lab/deploy
+git push origin main:experiment
+bash ~/learn/labs/programming/git/14-authentication/check.sh
+```
+
+```text
+ERROR: Permission to menu.git denied to screen-harbour.
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+ok     there is a key lab_you, and only you can read it
+ok     there is a key lab_deploy, and only you can read it
+ok     lab-git is in your SSH settings
+ok     the server knows two different keys
+ok     your commit has arrived on the server
+ok     the deploy key can read
+ok     the deploy key cannot write
+7 of 7 correct
+```
+
+</details>
+
+At the end, `teardown.sh` stops the server. If you installed `openssh-server` only for this, remove it again with `sudo apt remove openssh-server`.
+
+## Exercises
+
+**Recall**
+
+1. Which of the two files do you give to the server, and what does the other one do?
+2. What is the difference between authentication and authorisation?
+3. Why can the same public key not be in two GitHub accounts?
+
+**Apply**
+
+4. Show the fingerprint of the key `~/.ssh/lab_you.pub`.
+5. Write a config block for `git.example.com`, port 7999, user `git`, with the key `~/.ssh/example`.
+6. Change the remote of a repository from `https://github.com/bluecup/menu.git` to SSH.
+
+**Troubleshoot**
+
+7. `Permission to bluecup/menu.git denied to lena-private`. Is the key broken?
+8. `WARNING: UNPROTECTED PRIVATE KEY FILE!` What does SSH want, and what is the command?
+9. You can clone, but not push. Name two causes.
+
+**Design**
+
+10. Twenty menu screens fetch the menu from Git. One key for all, or one for each? Decide and give reasons.
+11. A pipeline outside of GitHub has to read five repositories and write comments. What do you use?
+12. Write three rules for tokens for your team.
+
+<details>
+<summary>Solutions</summary>
+
+1. The one with `.pub`. The private one signs on your computer, and stays there.
+2. Who are you? What may you do?
+3. The key is the only thing that tells the server who is there.
+4. `ssh-keygen -lf ~/.ssh/lab_you.pub`
+5. `Host git.example.com`, `Port 7999`, `User git`, `IdentityFile ~/.ssh/example`, `IdentitiesOnly yes`.
+6. `git remote set-url origin git@github.com:bluecup/menu.git`
+7. No, it works: the server has recognised `lena-private`. It is the wrong account for this repository. Set `IdentityFile` and `IdentitiesOnly`.
+8. That only you can read the file: `chmod 600 FILE`.
+9. The key or token has only read access (deploy key, token with Contents: read), or the account has only the role "read". A protected branch is also possible: the next lesson.
+10. One for each: a stolen screen is blocked alone, and the log shows who it was. If it is too much work, automate it. One key for all means visiting twenty screens after one theft.
+11. A GitHub App: rights only for these five repositories, contents read, pull requests write, tokens that live for one hour. No personal account.
+12. For example: fine-grained and only for the repositories needed; always with an end date; never in addresses, code or chats, only in a password store or the secrets of the CI system.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 20 minutes. Run the script:
+
+```bash
+bash ~/learn/labs/programming/git/14-authentication/break.sh
+```
+
+```text
+Broken. Lena's repository is /home/you/broken-ssh/lena, her SSH settings are in /home/you/broken-ssh/ssh_config
+```
+
+**What Lena reports:** "On Monday, I got my key for the company account. I can clone everything, but when I push, it says that somebody called `lena-private` is not allowed. That's my private account! I don't use it here at all."
+
+Work in `~/broken-ssh/lena` until `git push -u origin main` succeeds. There are two faults, one behind the other.
+
+<details>
+<summary>Solution</summary>
+
+```bash
+cd ~/broken-ssh/lena
+git push -u origin main
+cat ../ssh_config
+ls -l ../keys
+```
+
+```text title="Example run"
+ERROR: Permission to menu.git denied to lena-private.
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+Host shop
+    HostName 127.0.0.1
+    Port 2223
+    IdentityFile /home/you/broken-ssh/keys/lena_private
+    IdentitiesOnly yes
+    UserKnownHostsFile /home/you/broken-ssh/known_hosts
+    StrictHostKeyChecking accept-new
+    LogLevel ERROR
+total 16
+-rw------- 1 you you 399 Dec 24 10:27 lena_private
+-rw-r--r-- 1 you you  94 Dec 24 10:27 lena_private.pub
+-rw-r--r-- 1 you you 399 Dec 24 10:27 lena_work
+-rw-r--r-- 1 you you  91 Dec 24 10:27 lena_work.pub
+```
+
+The server knows her, but as the wrong person. The settings name the private key. Put in the right one:
+
+```bash
+sed -i 's/lena_private/lena_work/' ../ssh_config
+git push -u origin main
+```
+
+```text title="Example run"
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+Permissions 0644 for '/home/you/broken-ssh/keys/lena_work' are too open.
+It is required that your private key files are NOT accessible by others.
+This private key will be ignored.
+Load key "/home/you/broken-ssh/keys/lena_work": bad permissions
+you@127.0.0.1: Permission denied (publickey).
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+```
+
+Another message: this is progress. Now SSH ignores the right key, because others could read it (`-rw-r--r--`). And then it has nothing left to offer, so `Permission denied (publickey)`.
+
+```bash
+chmod 600 ../keys/lena_work
+git push -u origin main
+bash ~/learn/labs/programming/git/14-authentication/teardown.sh
+```
+
+```text title="Example run"
+Enumerating objects: 3, done.
+Counting objects: 100% (3/3), done.
+Writing objects: 100% (3/3), 217 bytes | 217.00 KiB/s, done.
+Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
+To shop:menu.git
+ * [new branch]      main -> main
+branch 'main' set up to track 'origin/main'.
+Stopped the servers and removed ~/ssh-lab and ~/broken-ssh
+Your keys lab_you and lab_deploy and the two entries in ~/.ssh/config are still there. Delete them yourself.
+```
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? Which file do you upload to GitHub?
+- `id_ed25519`
++ `id_ed25519.pub`
+- `known_hosts`
+! The private key never leaves your computer.
+
+? What does the server store about you if you use a key?
+- Your private key, encrypted
+- Your passphrase
++ Your public key
+! Even if the server is stolen, nobody can log in as you with it.
+
+? `Hi you! You've successfully authenticated, but GitHub does not provide shell access.` What does this mean?
++ Everything is fine
+- You have no rights
+- The key is wrong
+! It is the test message for success.
+
+? How does the server know who comes, if everybody uses `git@github.com`?
+- By `user.email`
+- By the IP address
++ By the key
+! `user.name` and `user.email` are only text on the commits.
+
+? What does the question about the "authenticity of host" protect you from?
+- A wrong password
++ A stranger who pretends to be the server
+- A full disk
+! Compare the fingerprint with the published one.
+
+? Type the line for `~/.ssh/config` that makes SSH offer only the key named there.
+~ IdentitiesOnly yes
+~ IdentitiesOnly=yes
+! Important with several accounts.
+
+? `Permission to X denied to NAME`. What is true?
++ The server knows you, but this account may not do it
+- The server does not know your key
+- The repository does not exist
+! Search at the account and its rights, not at the key.
+
+? Where does the credential helper `store` write your token?
+- Into the password store of the system
++ Unprotected into a text file
+- Only into memory
+! `cache` keeps it in memory.
+
+? One server must read one repository. What is the smallest suitable access?
+- Your personal token
++ A deploy key that can only read
+- A classic token with `repo`
+! It belongs to the repository, not to a person.
+
+? Type the command that gives a private key file the right permissions. The file is `key`.
+= chmod 600 key
+= chmod u=rw,go= key
+~ chmod 400 key
+! Only the owner can read it.
+```
+
+## Common mistakes
+
+- **Copying the private key to a second computer.** Make a new key there. If one computer is lost, you delete only its key.
+- **A token in the address.** `https://TOKEN@github.com/...` stands in `.git/config`, in the shell history and in logs.
+- **A deploy key with write access "just in case".**
+- **Deleting the `known_hosts` file at every warning.** Ask first why the server has another key.
+- **`StrictHostKeyChecking no` in pipelines.** It switches off exactly the check that protects you. Put the known key of the server into the pipeline instead.
+
+## In production
+
+- **Two-factor login** protects your account in the browser, but not a stolen key or token. So look through your lists once a year, and delete what you do not know. GitHub shows for each key when it was last used.
+- **SSH certificates:** larger companies do not upload keys at all. An internal office signs each key for a few hours. OpenSSH can do this, and GitHub Enterprise Cloud supports it.
+- **Keys in hardware:** `ssh-keygen -t ed25519-sk` makes a key that only works together with a security key in the USB port.
+- **OIDC instead of stored secrets:** a pipeline can prove itself to a cloud with a signed statement, "I am the workflow X in the repository Y", and gets access for some minutes. Nothing is stored, so nothing can be stolen from the settings. More about it in the DevOps section.
+- **If a secret has been published,** first make it invalid, then clean up. The order is important: Secrets in the history.
+
+## Oral questions
+
+1. *How does the login with an SSH key work?* Strong answer: key pair, a task that is new each time, signature; the private key stays. ([The padlock and the key](#the-padlock-and-the-key))
+2. *How do millions of users log in as `git`?* Strong answer: the key finds the account; forced command; one key, one account. ([How does it know](#how-does-gitgithubcom-know-that-it-is-you))
+3. *SSH or HTTPS with a token?* Strong answer: both are fine; network, storage, end date, rights; helpers. ([SSH or HTTPS?](#ssh-or-https))
+4. *How do you give a build server access?* Strong answer: built-in token, deploy key for one repository, App for several; never a personal token. ([Machines: deploy keys](#machines-deploy-keys))
+5. *`Permission denied (publickey)`. How do you proceed?* Strong answer: address, settings, offered key, file permissions, account; difference to "denied to NAME". ([Search in order](#permission-denied-publickey-search-in-order))
+
+## Cheat sheet
+
+| Task | Command |
+| --- | --- |
+| Make a key | `ssh-keygen -t ed25519 -C "you@laptop"` |
+| Fingerprint of a key | `ssh-keygen -lf FILE.pub` |
+| Who am I on GitHub? | `ssh -T git@github.com` |
+| Settings that are really used | `ssh -G HOST` |
+| What is SSH doing? | `ssh -vT HOST` |
+| Key into the agent | `ssh-add FILE`, list: `ssh-add -l` |
+| Another key for one call | `GIT_SSH_COMMAND='ssh -i KEY -o IdentitiesOnly=yes' git fetch` |
+| From HTTPS to SSH | `git remote set-url origin git@github.com:OWNER/REPO.git` |
+| Token only in memory | `git config --global credential.helper 'cache --timeout=3600'` |
+
+## Primary sources
+
+- [GitHub: Connecting with SSH](https://docs.github.com/en/authentication/connecting-to-github-with-ssh)
+- [GitHub: Personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) and [credential types](https://docs.github.com/en/organizations/managing-programmatic-access-to-your-organization/github-credential-types)
+- [gitcredentials](https://git-scm.com/docs/gitcredentials), [ssh_config](https://man.openbsd.org/ssh_config), [ssh-keygen](https://man.openbsd.org/ssh-keygen)
+
+```next
+The door is open for you, and only for you. You push your first branch to Asha's repository, straight to `main`, as at home.
+`! [remote rejected] main -> main (protected branch hook declined)`. You have the right key. You have write access. And still no. Somebody has decided that nobody may do this alone, not even Asha.
+/programming/git/15-pull-requests/ | Pull requests and reviews
+```

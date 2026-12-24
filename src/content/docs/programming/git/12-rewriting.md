@@ -284,8 +284,8 @@ k tower 85,0.6 "Price" "the repair"
 c tower 85,1.9 "Price'" "the copy"
 r passport 45,1.9 "release-1" "in production"
 step On `main`, there are two new commits: the new page and the repair. | m>h "" blue ; h>k "main" blue | hi h,k
-step `release-1` began at the menu. It needs the repair, but not the new page. | m>r "" grey | hi r
-step `git cherry-pick` takes only the change of the repair and makes a new commit out of it on `release-1`. | k>c "" green ; r>c "" grey | hi c
+step `release-1` began at the menu. It needs the repair, but not the new page. | m>r "" gray | hi r
+step `git cherry-pick` takes only the change of the repair and makes a new commit out of it on `release-1`. | k>c "" green ; r>c "" gray | hi c
 ```
 
 The classic case: a repair was made on `main`, and the old version in production needs it, too, but nothing else from `main`:
@@ -762,5 +762,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 Your history reads like a good recipe, although the kitchen looked terrible. Stage 2 is done.
 But Asha sits at another table, with another computer. Everything that you have built so far is on **your** disk. She asks: "Can you send it to me?" You already have your hand on the mouse, to put the folder into an e-mail. Stop.
-/programming/git/ | The course overview
+/programming/git/13-remotes/ | Remote repositories
 ```
