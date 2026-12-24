@@ -127,6 +127,12 @@ The projects use what the lessons have taught, and go from small to large. Each 
 6. **[Configuration tool](/programming/python/54-project-configuration-tool/):** a small Ansible. It describes how servers should look, connects with SSH, and changes only what differs.
 7. **[Monitoring system](/programming/python/55-project-monitoring-system/):** agents, storage for measurements, rules, and alarms that do not wake people without need.
 
+## Interview preparation
+
+- **[Interview questions](/programming/python/95-interview-questions/):** 112 questions from basic to advanced, with a short answer, the details, and what they may ask next.
+- **[Interview tasks](/programming/python/96-interview-tasks/):** 13 programs to write or repair, with an automatic check and full solutions.
+- **[Python cheat sheet](/programming/python/99-cheat-sheet/):** the most useful lines of all pages, for daily work.
+
 ## When you have finished
 
 You can write, test and publish a tool without help, read unknown Python code,

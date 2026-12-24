@@ -1150,6 +1150,6 @@ Select or type your answers, then check them. Aim for at least 7 of 8 before you
 
 ```next
 The phone is out of the drawer again. Last month it rang twice at night. Both times, there was something to do.
-Seven tools, from the first line to a system that watches over itself. Go back to the first lesson for a moment and read it. That is how far you have come.
-/programming/python/ | The course overview
+Seven tools, from the first line to a system that watches over itself. At table four sits somebody who is looking for a person who can do exactly this. She has brought questions.
+/programming/python/95-interview-questions/ | Interview questions
 ```
