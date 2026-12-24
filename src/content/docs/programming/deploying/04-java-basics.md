@@ -42,7 +42,7 @@ step A developer writes text into `.java` files. | | hi s
 step The compiler `javac` translates them into bytecode, the `.class` files. Many of them are packed into one `.jar`. | s>c>b "build" blue | hi b
 step The same `.jar` runs on Linux, Windows and Mac, on Intel and ARM. | | hi b
 step The JVM reads the bytecode and carries it out. First slowly, step by step. | b>j "java -jar" green | hi j
-step It counts which parts are used often, and translates these into fast machine code. This takes some minutes, and is called **warm-up**. | j>u "faster and faster" orange | hi u
+step The **JIT compiler** (*just in time*) counts which parts are used often, and translates these into fast machine code. This takes some minutes, and is called **warm-up**. | j>u "faster and faster" orange | hi u
 ```
 
 So for a Java program, two things travel to the server: the `.jar` files, and a JVM that is
@@ -123,10 +123,14 @@ The names are confusing, because one language has many families:
 
 **JavaScript** has nothing to do with Java, except the first four letters.
 
+**Which distribution?** The source code is the same, all pass the same tests, and your jars run on each of them. So decide by other things: how long are there updates, how fast do security repairs come, is there a base image for your processor, do you need paid support, and does your cloud already use one (Corretto comes from Amazon, for example)?
+
+**Take care with Oracle JDK.** It has its own licence. Depending on version and date, a company must pay for its use or for updates. If you find it on old servers: make a list, take Temurin or another free one **of the same major version**, test, and exchange it step by step.
+
 ### Which version?
 
 A new Java comes every six months, in March and September. Every two years, one of them
-gets **long-term support** (LTS). Companies use nearly only these.
+gets **long-term support** (LTS). Companies use nearly only these. The others get updates for only six months, until the next version appears. With them, you would have to make a big update twice a year.
 
 | Version | From | Temurin gives updates until at least |
 | --- | --- | --- |
@@ -138,11 +142,24 @@ gets **long-term support** (LTS). Companies use nearly only these.
 
 (As of December 2026. The next LTS version is planned to be 29, in 2027.)
 
+Did you notice that 8 and 11 live **longer** than 17? This is no typing mistake. So many companies still have programs for the two old ones that the work on updates goes on for them. The dates say "at least", and they are often moved to a later day.
+
 Three rules:
 
 1. **New Java runs old jars.** A jar for 17 normally runs on 25. The other direction never works.
 2. A jar carries the version number of its build: 52 is Java 8, 55 is 11, 61 is 17, 65 is 21, 69 is 25. That is the Java version plus 44.
 3. A jump over many versions can still break an old program, because internal parts were locked or removed. The largest steps are 8 to 11 and 11 to 17. Typical signs are `InaccessibleObjectException` and `NoClassDefFoundError: javax/xml/bind`. Newer versions of the libraries are the usual repair.
+
+**Before you raise the version**, look at these four places:
+
+| What changes | How you see it | What to do |
+| --- | --- | --- |
+| Old options are gone | `Unrecognized VM option 'UseConcMarkSweepGC'`, and Java does not start at all | Test your real options with the new image first: `java YOUR_OPTIONS -version` |
+| Internal parts are locked | `InaccessibleObjectException: ... module java.base does not "opens java.lang"` | A newer library. As first aid, open the door with the names from the message: `--add-opens java.base/java.lang=ALL-UNNAMED` |
+| Since Java 18, text files are read as UTF-8 | `Ã©` instead of `é` in old files from Windows | `-Dfile.encoding=COMPAT` for now, later name the character set in the code |
+| A library was built for a newer Java than yours | `UnsupportedClassVersionError` | Look at the number of a class: `javap -v Orders.class \| grep major`. The highest number of all libraries decides |
+
+For developers who build **for** an older Java, there is one right switch: `--release 17` (in Maven `maven.compiler.release`). The older pair `-source` and `-target` changes only the number in the file. The program can then still use methods that the old Java does not have, and fails there with `NoSuchMethodError`.
 
 **Several versions on one machine?** `java -version` shows which one the shell finds. The variable
 `JAVA_HOME` is the folder of the JDK, and Maven, Gradle and Tomcat use **this** one. If
@@ -174,6 +191,11 @@ row war
 seg your code + libraries | needs a server such as Tomcat | blue
 ```
 
+**Packing everything into one file has two traps.** Some files exist in many jars under the same name, and only one of them can win:
+
+- The files in `META-INF/services` say which class does a certain job, for example "I am the driver for PostgreSQL". If one is overwritten, you get `No suitable driver`, although the class is there. The build must **merge** these files (`ServicesResourceTransformer` in Maven, `mergeServiceFiles` in Gradle).
+- `Invalid signature file digest`: a signed library was unpacked and packed again, so its signature is wrong. Leave out `META-INF/*.SF`, `*.RSA` and `*.DSA`.
+
 A **fat jar** is comfortable: one file, one command. Its disadvantage in images: one changed line gives a
 new layer with **all** libraries. A thin jar with a `lib` folder gives a layer of a few
 kilobytes. [Java applications](/programming/deploying/05-java-applications/) shows how Spring Boot combines both.
@@ -197,6 +219,18 @@ java -cp "orders.jar:lib/*" cafe.Orders
 With `java -jar orders.jar`, the option `-cp` is **ignored**. Only what stands in the
 manifest of this jar counts. Many people lose an hour with this.
 
+**The order of the words matters too:**
+
+```boxes
+title Who reads which word?
+row java
+seg -Xmx512m -Dlevel=debug | for the JVM | blue
+seg -jar orders.jar | the program | green
+seg --port 9000 -Xmx1g | for the program | orange
+```
+
+Everything **after** the name of the jar goes to the program. So the `-Xmx1g` at the end has no effect at all. `-Dname=value` sets a **system property**, a setting that the program can read, similar to an environment variable.
+
 ```scene
 title A class is searched when it is needed
 p run 0,0.6 "Program" "handles a request"
@@ -211,12 +245,19 @@ step If it is in no place of the list: `NoClassDefFoundError`. The process itsel
 
 Two errors sound alike:
 
-- `ClassNotFoundException`: the program asked for a class **by its name** as a text, and it is not there. Often a driver for a database, or your main class.
+- `ClassNotFoundException`: the program asked for a class **by its name** as a text, and it is not there. Often your main class, or a **driver** for a database: a library that speaks the language of one database, for example PostgreSQL.
 - `NoClassDefFoundError`: the class was there during the build and is missing now.
 
 A third one, `NoSuchMethodError`, means: the class is there, but in **another version** than in the
 build. Two versions of one library are on the class path, and the first one wins. `mvn dependency:tree`
 shows who brought which.
+
+**How do two versions come in?** Library A wants `gson 2.8`, and library B wants `gson 2.15`. Only one can be used, and the build tools decide differently:
+
+- **Maven** takes the one that is **nearest** to your project in the tree. If both are equally near, the first one in the file wins. It is not always the newer one!
+- **Gradle** takes the **newest** one. `gradle dependencyInsight --dependency gson` explains why.
+
+The developers can fix the version in a section `dependencyManagement`, or leave one out with an `exclusion`. If you copy jars into `lib/` by hand, nobody decides. Then the order of `lib/*` counts, which can differ from server to server. `-Xlog:class+load` shows from which jar each class really came.
 
 ### Maven
 
@@ -256,6 +297,22 @@ flowchart LR
   a[validate] --> b[compile] --> c[test] --> d[package] --> e[verify] --> f[install] --> g[deploy]
 ```
 
+Here is what one `mvn package` does with our project:
+
+```scene
+title One command, five steps
+c cloud 0,0.5 "Maven Central" "libraries"
+s file 25,1.8 "src/" "your code"
+m gear 50,0.5 "Maven" "reads pom.xml"
+t eye 75,1.8 "Tests"
+j parcel 100,0.5 "target/" "orders-1.4.0.jar"
+step It reads `pom.xml`: which libraries, which Java, which name? | | hi m
+step It downloads what is missing into `~/.m2`. The next time, this step is quick. | c>m "gson.jar" blue | hi c
+step It compiles the code into bytecode. | s>m "javac" blue | hi s
+step It runs the tests. If one fails, everything ends here. | m>t "run" orange | hi t
+step It packs the bytecode into a jar. Done. | m>j "pack" green | hi j
+```
+
 | Command | What it does |
 | --- | --- |
 | `mvn package` | Compile, test, and make the jar in `target/`. This is the one that you need |
@@ -265,12 +322,16 @@ flowchart LR
 | `mvn clean package` | Deletes `target/` first |
 | `mvn dependency:tree` | Shows all libraries and who brought them |
 
+**What is the word with the colon?** Maven itself can do nearly nothing. **Plugins** do the work, and each task of a plugin is called a **goal**. `dependency:tree` means "from the plugin `dependency`, run the goal `tree`". A phase such as `package` is only a list of goals. You may write several phases and goals in one command, and Maven does them from left to right.
+
+For daily work, these three options are enough: `-B`, `-ntp` and `-DskipTests`. The others are here so that you can look them up:
+
 | Option | Meaning |
 | --- | --- |
-| `-q` / `-X` | Quiet / very talkative |
 | `-B` | *Batch mode*, no questions and no colours, for pipelines |
 | `-ntp` | *No transfer progress*, shorter logs |
-| `-DskipTests` | Compiles the tests but does not run them |
+| `-DskipTests` | Compiles the tests but does not run them. (`-Dmaven.test.skip=true` does not even compile them) |
+| `-q` / `-X` | Quiet / very talkative |
 | `-P NAME` | Switches on a **profile**, a named variation in `pom.xml` |
 | `-pl MODULE -am` | Builds one module of a larger project, and what it needs |
 | `-o` | *Offline*, uses only what is already downloaded |
@@ -278,6 +339,14 @@ flowchart LR
 Downloads go to `~/.m2/repository`. The file `~/.m2/settings.xml` holds the addresses and passwords
 of private registries (Nexus, Artifactory, GitHub Packages). It belongs to the build
 machine, never into Git.
+
+Three things go wrong with it again and again:
+
+- **`401 Unauthorized` although the password is right.** Each `<server>` in this file has an `<id>`. It must be **exactly** the id of the repository, which stands in the error message, for example `acme-releases`. Otherwise Maven does not send the login at all.
+- **In a pipeline**, the file is at another place: `mvn -s settings.xml package`. Let the password in it come from a variable: `<password>${env.REPO_PASSWORD}</password>`.
+- **Behind a proxy**, Java and Maven ignore `HTTP_PROXY` and `HTTPS_PROXY`. Maven has its own `<proxies>` in `settings.xml`. For any Java program it is `-Dhttps.proxyHost=proxy.example.com -Dhttps.proxyPort=3128`.
+
+**Tests that die with 137:** Maven starts a second JVM for the tests. `MAVEN_OPTS` sets the heap of Maven only. The one of the tests is `argLine` in the settings of the plugin `surefire`. Both together must fit into the memory of the build container.
 
 **A dangerous version:** a version that ends with `-SNAPSHOT` means "still in work". Today's
 `1.5.0-SNAPSHOT` can be another file than yesterday's. Never release with one.
@@ -298,6 +367,12 @@ because it repeats only what has changed. Android uses it.
 | Show libraries | `mvn dependency:tree` | `gradle dependencies` |
 | Background process | No | Yes, the **daemon**. In pipelines often switched off with `--no-daemon` |
 
+In the output of Gradle, `UP-TO-DATE` behind a task means "nothing has changed, I do nothing", and `FROM-CACHE` means "I have taken the finished result from the cache".
+
+**Two jars in one folder.** With Spring Boot, `build/libs/` holds `shop-1.0.jar`, which you want, and `shop-1.0-plain.jar`, which has only your own classes and cannot start alone. So `COPY build/libs/*.jar app.jar` finds two files and fails. Write the full name, or let the developers switch off the task `jar`.
+
+**`Unsupported class file major version 69`** at the very beginning of a build is a message about Gradle, not about your code. Each Gradle can run only on Java versions that it knows. Raise the version of Gradle, or run it with an older JDK.
+
 ### The wrapper: always the right build tool
 
 Many projects contain the scripts `mvnw` or `gradlew`. They download exactly the version of
@@ -307,6 +382,8 @@ Maven or Gradle that the project wants, and then run it. **If a wrapper is there
 The version stands in `.mvn/wrapper/maven-wrapper.properties` or `gradle/wrapper/gradle-wrapper.properties`. Both files can hold a
 checksum (`distributionSha256Sum`), so that nobody can give you a changed tool. If it says
 `Permission denied`, the script has lost its execute permission: `git update-index --chmod=+x gradlew` repairs it in Git.
+
+Our order project has a wrapper. In the lab, you will see it bring its own Maven.
 
 ### A good image
 
@@ -333,19 +410,44 @@ What is special for Java:
 - `dependency:go-offline` downloads libraries and Maven's own parts, before the source code is copied. This is the cache trick from the lesson on images.
 - `dependency:copy-dependencies` puts the libraries into a folder. `-DincludeScope=runtime` leaves out those for tests.
 - The libraries are copied **before** the program, so they get their own layer.
-- `JAVA_TOOL_OPTIONS` is read by each JVM. It prints the line `Picked up JAVA_TOOL_OPTIONS: ...` at the start. That is a note, not an error.
+- `JAVA_TOOL_OPTIONS` is read by each JVM. It prints the line `Picked up JAVA_TOOL_OPTIONS: ...` at the start. That is a note, not an error. If the same option also stands in the command, the **command wins**. And "each JVM" means the tools too: `keytool` or `jcmd` in this container read the variable as well.
 - The JRE image has no compiler and no `jcmd`. For repair, you need the tools of the JDK. [Java troubleshooting](/programming/deploying/06-java-troubleshooting/) shows how to get them into a running container.
 
-**Even smaller:** the tool `jlink` builds a JRE with only the parts that your program needs.
-`jdeps` finds out which ones. For our order service, the JRE went down from 192 MB to 47 MB:
+**Even smaller:** the standard library of Java is cut into about 70 parts, called **modules**. `java.base` is always needed, `java.sql` talks to databases, `java.desktop` draws windows. A service needs only a few.
+The tool `jdeps` finds out which ones, and `jlink` builds a JRE with only these. For our order service, the JRE went down from 192 MB to 47 MB:
 
 ```bash norun
 jdeps --ignore-missing-deps --print-module-deps --multi-release 25 -cp "lib/*" orders.jar
 jlink --add-modules java.base,java.sql,jdk.httpserver --strip-debug --no-header-files --no-man-pages --compress zip-6 --output /opt/jre
 ```
 
-`--print-module-deps` prints the list of modules for `--add-modules`. The other options leave out debug information,
-headers and manuals, and compress the rest. `--output` is the folder for the new JRE. The danger:
+| Part | Meaning |
+| --- | --- |
+| `--print-module-deps` | Print only the list of modules, in the form that `--add-modules` wants |
+| `--ignore-missing-deps` | Go on if a library mentions a class that is not there |
+| `--multi-release 25` | Some jars hold variants for several Java versions. Look at the one for 25 |
+| `--strip-debug`, `--no-header-files`, `--no-man-pages` | Leave out debug information, headers and manuals |
+| `--compress zip-6` | Pack the rest, level 6 of 9 |
+| `--output /opt/jre` | The folder for the new JRE |
+
+This replaces the last stage of the Dockerfile. The base image needs no Java any more, because we bring our own:
+
+```dockerfile
+FROM eclipse-temurin:25-jdk AS jre
+RUN jlink --add-modules java.base,java.sql,jdk.httpserver --strip-debug --no-header-files --no-man-pages --compress zip-6 --output /opt/jre
+
+FROM debian:13-slim
+RUN useradd --uid 10001 --no-create-home app
+WORKDIR /app
+COPY --from=jre /opt/jre /opt/jre
+COPY --from=build /src/target/lib ./lib
+COPY --from=build /src/target/orders-1.4.0.jar ./orders.jar
+USER 10001
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
+CMD ["/opt/jre/bin/java", "-cp", "orders.jar:lib/*", "cafe.Orders"]
+```
+
+We built it: the image has 195 MB instead of 476 MB, and it answers. The danger:
 `jdeps` does not see classes that are loaded by name. So test the result well.
 
 ### Reading a stack trace
@@ -362,14 +464,24 @@ Caused by: java.sql.SQLException: cannot open connection
 	... 2 more
 Caused by: java.net.ConnectException: Connection refused
 	at java.base/sun.nio.ch.Net.connect0(Native Method)
-	... 9 more
+	... 3 more
 ```
 
 1. **The last `Caused by:`** is the real reason: `Connection refused`. The upper ones only say what became of it.
-2. **The first line below it that belongs to your project**, here a line with `cafe.`, says where in your program.
+2. **The next line of your own project** says where in your program. Look below the last `Caused by:` first. Here, there is none: only Java itself (`java.base/...`). So go **up**, block by block, until you find your own name. The first block has `cafe.Main.start(Main.java:41)`. In line 41 of `Main.java`, the program opened the connection.
 3. The very first line says what the user saw.
 
-`... 9 more` means: the rest is the same as above. Nothing important is hidden there.
+```boxes
+title The three places, in the order in which you read them
+row 3. top
+seg cannot start orders | what the user saw | gray
+row 2. your line
+seg cafe.Main.start(Main.java:41) | where in your program | blue
+row 1. last Caused by
+seg Connection refused | the real reason | red
+```
+
+`... 3 more` means: the last three lines are the same as in the block above. Nothing important is hidden there.
 
 ## Worked example
 
@@ -434,6 +546,20 @@ META-INF/maven/cafe/orders/pom.properties
 
 A thin jar: only our own classes. No Gson.
 
+The file `pom.properties` is a small treasure. It holds the name and the version of the project, so you can ask an unknown jar who it is:
+
+```bash
+docker run --rm -v "$PWD/orders/target:/app" eclipse-temurin:25-jdk sh -c 'cd /tmp && jar xf /app/orders-1.4.0.jar && cat META-INF/maven/cafe/orders/pom.properties'
+```
+
+```text
+artifactId=orders
+groupId=cafe
+version=1.4.0
+```
+
+`jar xf` unpacks a jar (`x` for *extract*).
+
 **3. Start it anyway.**
 
 ```bash
@@ -485,6 +611,20 @@ docker run --rm -v lab-m2:/root/.m2 -v "$PWD/orders:/src" -w /src maven:3.9-ecli
 [INFO] |  \- com.google.errorprone:error_prone_annotations:jar:2.50.0:compile
 ```
 
+Read one line in five fields:
+
+```boxes
+title com.google.code.gson:gson:jar:2.15.0:compile
+row field
+seg com.google.code.gson | groupId: who | blue
+seg gson | artifactId: what | green
+seg jar | the type | gray
+seg 2.15.0 | the version | orange
+seg compile | the scope: when | gray
+```
+
+The signs `+-`, `|` and `\-` draw a tree. What stands further to the right was brought by the line above it. So Gson brought `error_prone_annotations`.
+
 **5. Or put everything into one file.** The project has a profile `fat` for it:
 
 ```bash
@@ -504,7 +644,19 @@ orders
 [{"id":1,"item":"coffee","price":3.5},{"id":2,"item":"cake","price":4.2}]
 ```
 
-The file has grown, `java -jar` is enough, and it works.
+The file has grown, `java -jar` is enough, and it works. The plugin has kept the thin jar from before under the name `original-...`. You deliver the one **without** `original-`.
+
+**Now with the wrapper.** This image has a JDK, but no Maven. The script `mvnw` brings the version that the project wants:
+
+```bash
+docker run --rm -v lab-m2:/root/.m2 -v "$PWD/orders:/src" -w /src eclipse-temurin:25-jdk ./mvnw -v | head -2
+```
+
+```text
+Apache Maven 3.9.16 (2bdd9fddda4b155ebf8000e807eb73fd829a51d5)
+Maven home: /root/.m2/wrapper/dists/apache-maven-3.9.16/56ba1f9f
+write /dev/stdout: broken pipe
+```
 
 **6. The same project with Gradle.** The folder also has a `build.gradle`:
 
@@ -577,7 +729,7 @@ orders listening on 8080, Java 25
 
 1. The JDK has the compiler and the diagnosis tools in addition. The JRE only runs programs.
 2. It uploads the artifact to a registry for libraries. It does not bring anything to a server.
-3. The last `Caused by:`, then the first line of your own project below it.
+3. The last `Caused by:`, then the first line of your own project below it. If there is none, go up to the next one.
 4. 65 minus 44 is 21.
 5. `java -cp "report.jar:/opt/libs/*" cafe.Report`
 6. `./gradlew build -x test`. The result is in `build/libs/`.

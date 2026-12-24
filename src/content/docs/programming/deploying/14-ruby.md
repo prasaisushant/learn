@@ -104,9 +104,12 @@ A Rails application is usually **two** services from **one** image: the web part
 | Ruby 3.3 | Only security, expected until March 2027 |
 | Ruby 3.2 and older | Ended |
 | Rails 8.1 | Security updates until October 2027 |
-| Rails 8.0, 7.2 and older | Ended |
+| Rails 8.0 | Only security, until January 31, 2027 |
+| Rails 7.2 and older | Ended |
 
 A new Ruby appears each year **on December 25**. A project names its version in `.ruby-version` or in the `Gemfile`. If it does not fit: `Your Ruby version is 3.4.8, but your Gemfile specifies >= 4.0`.
+
+**A large update of Rails** goes in small steps, one version after the other: 7.1, 7.2, 8.0, 8.1. `bin/rails app:update` shows what changes in the settings. Some new behaviour is switched on only with `config.load_defaults 8.1`. Do this as a step of its own, because the form of cookies and cache can change with it. Old and new copies run side by side during an update, and both must be able to read them.
 
 ### Bundler and gems
 
@@ -115,6 +118,8 @@ A new Ruby appears each year **on December 25**. A project names its version in 
 | `bundle install` | Installs the gems. By default, it may change `Gemfile.lock` |
 | `bundle exec NAME` | Runs a program **with the versions of the lock file**. Without it, you may get another version, or "command not found" |
 | `bundle outdated` | Shows newer versions |
+| `bundle update --conservative NAME` | Raises only this one gem and writes the new version into `Gemfile.lock`. Only at the developer, never in an image |
+| `bundle audit check --update` | Compares the lock file with a list of known weaknesses (the gem `bundler-audit`) |
 
 In an image, Bundler gets its orders from variables:
 
@@ -144,10 +149,18 @@ These names come from `config/puma.rb`, so look there whether they are used.
 
 - **Processes:** about one for each CPU that the container may use.
 - **Threads:** 3 to 5. More only helps programs that wait a lot, and costs time for all others.
-- **Memory:** a middle-sized Rails process needs 200 to 500 MB. They share a part of it, because Puma loads the program first and then divides itself (`preload_app!`).
+- **Memory:** a middle-sized Rails process needs 200 to 500 MB. They share a part of it, because Puma loads the program first and then divides itself (`preload_app!`). One trap: a connection that was opened **before** the division is then used by all processes at once, and their answers get mixed up. Rails takes care of the database. Other connections, for example to Redis, must be opened anew in each process (`before_worker_boot` in `config/puma.rb`).
+- **A restart on a normal server:** SIGUSR1 replaces one process after the other, so nobody waits. This does not work together with `preload_app!`. SIGUSR2 loads everything anew, and the guests wait for that time. In Kubernetes you need neither, because new pods come.
 - **Connections to the database:** processes × threads × containers. With 2 × 3 × 5, these are 30.
 
-**Memory that grows slowly** is often not a leak, but holes in the memory (*fragmentation*) by the C library. The usual remedy is another allocator, **jemalloc**: install `libjemalloc2`, and set `LD_PRELOAD` to its path. The Dockerfile that Rails writes does this already.
+**Memory that grows slowly** is often not a leak, but holes in the memory (*fragmentation*) by the C library. The part of the C library that hands out memory is called the **allocator**. The usual remedy is another allocator, **jemalloc**:
+
+```dockerfile
+RUN apt-get update && apt-get install -y --no-install-recommends libjemalloc2
+ENV LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2
+```
+
+`LD_PRELOAD` says: load this library first, and use its functions. (On ARM, the folder is `aarch64-linux-gnu`.) The Dockerfile that Rails writes does this already. If the path is wrong, the program starts anyway, without jemalloc. So check it: `docker exec NAME grep -m1 jemalloc /proc/1/maps`. A simpler remedy is the variable `MALLOC_ARENA_MAX=2`. And if the memory climbs in the first hours and then stays at one level, it is no leak at all.
 
 **YJIT** is a JIT compiler inside of Ruby. Rails switches it on in production by itself. It makes the program 15 to 30 percent faster and needs some more memory.
 
@@ -168,17 +181,44 @@ step On the server, you give the key as a variable. | e>r "key" green | hi e
 
 | Situation | What you see |
 | --- | --- |
-| No key | `Missing encryption key to decrypt file with`, and it does not start |
-| **Wrong key** | It starts! The first request gives error 500, with `InvalidMessage` in the log |
-| Key lost | Nobody can open the file again. Make a new one, with new passwords |
+| No key | It does not start. The message is ``Missing `secret_key_base` for 'production' environment``. If the developers have set `config.require_master_key = true`, as in our lab, it is `Missing encryption key to decrypt file with` |
+| **Wrong key** | `InvalidMessage`. A usual Rails application does not start. A very small one, as in our lab, starts, and the first request gives error 500 |
+| Key lost | Nobody can open the file again. Make a new one, see below |
 
 Show or change the content: `bin/rails credentials:edit`.
+
+**The key is lost for ever. What now?**
+
+1. Write down **what** was in the box. The code tells you: `grep -rn 'credentials' app config lib` shows each name that somebody asks for.
+2. Get new passwords and keys from each provider: database, mail, payment. Switch the old ones off.
+3. On a computer with the project, put the old box away: `mv config/credentials.yml.enc /tmp/`.
+4. Make a new box. The command needs an editor, and `EDITOR` names it. If there is no key, it makes a new one in `config/master.key`:
+
+   ```bash norun
+   EDITOR=nano bin/rails credentials:edit
+   ```
+
+5. Write the new values into it, save, and commit only the file with `.enc`.
+6. Put the new key into the secret store of the company, and give it to production as `RAILS_MASTER_KEY`. All users must log in again, because the `secret_key_base` is new too.
 
 In the box is also the **`secret_key_base`**. Rails protects the cookies with it. It must be the same in all copies. If it changes, everybody is logged out. An application without a credentials file wants it as `SECRET_KEY_BASE`.
 
 **For the build** (`assets:precompile`), Rails would also ask for the key. Do not give it. `SECRET_KEY_BASE_DUMMY=1` is made for this: Rails takes a throw-away value.
 
 ### What a Rails application needs
+
+```scene
+title One image, four moments
+b parcel 0,1 "Build" "assets:precompile"
+d gear 33,1 "Once" "db:prepare"
+w server 70,0 "Web" "puma"
+j server 70,2 "Jobs" "bin/jobs"
+q db 100,1 "Database"
+step **In the build,** styles and scripts become finished files. No key and no database are needed. | | hi b
+step **Before the new version starts,** one container changes the tables and ends. | b>d "same image" blue ; d>q "changes" orange | hi d
+step **The web part** starts from the same image. | b>w "same image" blue ; w>q "" green | hi w
+step **The jobs** start from the same image too, with another command. This is the one that people forget. | b>j "same image" blue ; j>q "" green | hi j
+```
 
 | Step | Command | When |
 | --- | --- | --- |
@@ -187,11 +227,33 @@ In the box is also the **`secret_key_base`**. Rails protects the cookies with it
 | Web | `bin/rails server`, or `bundle exec puma` | Always |
 | Jobs | `bin/jobs` (Solid Queue), or `bundle exec sidekiq` | Always, as an own service |
 
+Our lab application is too small for this: it has no database, no jobs and no styles. For a usual one, these lines come into the build stage, after `bundle install`, and the result goes into the last stage:
+
+```dockerfile
+COPY . .
+RUN SECRET_KEY_BASE_DUMMY=1 bin/rails assets:precompile
+
+FROM ruby:4.0-slim
+# ... as in the lab ...
+COPY --from=build /app /app
+```
+
+And then the same image is started three times:
+
+```bash norun
+docker run --rm --env-file prod.env shop bin/rails db:prepare
+docker run -d --name web --env-file prod.env -p 3000:3000 shop
+docker run -d --name jobs --env-file prod.env shop bin/jobs
+```
+
 - `RAILS_ENV=production` must be set. The default is `development`.
-- **Several copies start at the same time?** Rails puts a lock on the database, so the migrations run only once. The others wait or stop with `ConcurrentMigrationError`. It is still better to have an own step for it.
+- **The finished files** lie in `public/assets`, with a hash in each name, so browsers may keep them for a year. Somebody must hand them out: Puma itself, nginx or a CDN. Pages without any style mean that nobody does it. Older Rails needs `RAILS_SERVE_STATIC_FILES=1`.
+- **It works in development and fails at the start in production:** in production, Rails loads **all** files at the start. If the name of a file does not fit the class in it, there is a `Zeitwerk::NameError`. `bin/rails zeitwerk:check` in the pipeline finds it early.
+- **Several copies start at the same time?** Rails puts a lock on the database, so the migrations run only once. The others do not wait. They stop with `ConcurrentMigrationError` and must be started again. It is better to have an own step for it.
+- **An index on a large table** locks it, and nobody can write for minutes. In PostgreSQL, Rails can build it beside the normal work: `disable_ddl_transaction!` in the migration, and `add_index :orders, :customer_id, algorithm: :concurrently`. If this breaks off, a broken index stays behind, and must be deleted first.
 - **`bin/docker-entrypoint`**: Rails makes a Dockerfile and this script by itself. It runs `db:prepare` when the server starts.
 - **The health check** is `/up`. It only says "the program has started", nothing about the database.
-- **Solid Queue, Solid Cache, Solid Cable:** since Rails 8, jobs, cache and messages can live in the database. So a new application may have no Redis at all.
+- **Solid Queue, Solid Cache, Solid Cable:** since Rails 8, jobs, cache and messages can live in the database. So a new application may have no Redis at all. That is one system less to run, and a job is saved together with the data that it belongs to. Sidekiq with Redis can do many more jobs per second.
 
 ### Host names and HTTPS
 
@@ -221,6 +283,8 @@ Rails can check the name in the address. If `config.hosts` is set and the name i
 6. At noon, the CPU goes up to 310 percent, and the page is fast.
 
 If the CPU had been at 10 percent, the answer would have been another one: then the threads wait for something, and more of them, or a faster database, would help.
+
+**One reason for slow pages comes again and again, in every language: N+1.** The page shows 200 reservations. The program asks for the list once, and then asks 200 times for the name of each guest. Each question takes only one millisecond, so no slow query appears in the log of the database. But in a trace you see a long row of small ones. No larger server helps. The developers load all names with one question (`includes(:guest)` in Rails).
 
 ## Demo lab
 
@@ -277,7 +341,7 @@ ActiveSupport::MessageEncryptor::InvalidMessage: AEAD authentication tag verific
 booking
 ```
 
-Without a key, it refuses. With a wrong key, it looks healthy until the first request.
+Without a key, it refuses. With a wrong key, this very small application looks healthy until the first request. A usual, larger one reads its box at the start and stops there with the same `InvalidMessage`.
 
 **3. Read the postcard.** `grep -E` finds the line that has exactly 32 characters of the digits 0 to 9 and the letters a to f:
 
@@ -302,7 +366,7 @@ Puma starting in single mode...
 * Listening on http://0.0.0.0:3000
 ```
 
-The name of the owner was in the encrypted box.
+The name of the owner was in the encrypted box. In the log, `Min threads` and `Max threads` are the same, so the number of threads is fixed. `+PRISM` is only the name of the part that reads the Ruby text.
 
 **4. One microphone.** `/slow` waits one second, `/work` calculates. `ask.sh` sends several requests at once. First six that wait, with three threads:
 
@@ -347,7 +411,9 @@ PID                 RSS                 COMMAND
 17066               66464               puma: cluster worker 3: 1 [app]
 ```
 
-Twice as fast on our machine, whose 4 CPUs also had other work. Each process shows its own memory in KB (`RSS`). A part of it is shared, so the sum is too high.
+Twice as fast on our machine, whose 4 CPUs also had other work.
+
+`docker top` shows the processes, and `-o` chooses the columns. There are **five** lines for four workers: the first one is the master, which only starts and watches the others. The numbers in `PID` are the ones of your computer. Inside of the container, the same processes have small numbers, such as 8 and 12. In `cluster worker 0: 1`, the 0 is the number of the worker, and the 1 is the process number of its master in the container. `RSS` is the memory in KB. A part of it is shared, so the sum is too high.
 
 **5. A blocked host.** The program only accepts the name `booking.example.com`:
 
@@ -430,7 +496,7 @@ Puma finishes the running requests and then reports 143, "ended by SIGTERM". For
 8. The user comes with HTTPS. The load balancer passes it on as HTTP. Rails sees HTTP and sends the user to HTTPS. And again. Solution: `X-Forwarded-Proto: https` from the load balancer, or `config.assume_ssl`.
 9. Whether the job process runs (`bin/jobs` or Sidekiq), and whether its queue grows.
 10. In the secret store of the company, with a second person who can reach it. Plan: a list of all secrets in the box, and for each one how to make a new one.
-11. It works, because the database has a lock. But the start gets slower, the web program needs rights to change tables, and a failed migration stops all copies. Better: an own step before the update.
+11. It works only halfway: the database has a lock, one container makes the changes, and the others may stop with an error and start again. But the start gets slower, the web program needs rights to change tables, and a failed migration stops all copies. Better: an own step before the update.
 12. For example: the master key, the versions of Ruby and Rails, the database with its backup, the service for the jobs, `config/puma.rb`, and the last deployment, how it was done and by whom.
 
 </details>
@@ -528,8 +594,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Logs** should go to the output of the container. New applications do it. In old ones, `RAILS_LOG_TO_STDOUT=1` helps, or the log fills the file `log/production.log`.
-- **Puma has a control port** (`activate_control_app`) with numbers such as `backlog`, the number of waiting requests. This is the best number for an alarm.
+- **Puma has a control port** (`activate_control_app`) with numbers such as `backlog`, the number of waiting requests. This is the best number for an alarm. `pool_capacity` says how many threads are free. At 0, nobody is.
+- **`idle in transaction`** in the list of the database (`pg_stat_activity`): the program has begun a change and now does something else, for example it calls the bank. During this time, it holds a connection and locks. The call belongs outside of the transaction. As a net, PostgreSQL can end such sessions: `idle_in_transaction_session_timeout`.
 - **Sidekiq** gets SIGTERM and has 25 seconds to finish its jobs. After that, it puts them back into Redis. So give it at least 30 seconds.
+- **A failed job** is not lost. Sidekiq tries it again with longer and longer pauses, 25 times in about three weeks. Then it goes to the *dead* list, from where you can start it by hand. This also means: a job can meet a **newer** program than the one that made it. So developers add a new argument first as optional, and send it only in the next version.
+- **Redis for jobs must never throw anything away:** `maxmemory-policy noeviction`. For a cache, the opposite is right (`allkeys-lru`). So use two of them. With one Redis for both, jobs disappear silently when the memory is full.
 
 ## The same idea in other languages
 
@@ -560,7 +629,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 | Sign | First thought |
 | --- | --- |
-| `Missing encryption key` | `RAILS_MASTER_KEY` |
+| `Missing encryption key`, or ``Missing `secret_key_base` `` | `RAILS_MASTER_KEY` (or `SECRET_KEY_BASE`) |
 | 500 with `InvalidMessage` | Wrong key |
 | `Failed to build gem native extension` | Compiler, headers |
 | `Could not find ... in locally installed gems` | `BUNDLE_PATH` or `BUNDLE_WITHOUT` differ |
@@ -577,6 +646,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 The tables can be booked again. Lena has put the key into the secret store, and the postcard on the wall, with the back side to the wall.
-Now only one machine is left: the grey box under the counter that weighs the coffee. Its program has no runtime, no package manager, and no lock file. It has one file of 20 KB, and it says: `No such file or directory`. The file is there. You can see it.
+Now only one machine is left: the grey box under the counter that weighs the coffee. Its program has no runtime, no package manager, and no lock file. It has one file of 17 KB, and it says: `No such file or directory`. The file is there. You can see it.
 /programming/deploying/15-c-and-cpp/ | C and C++
 ```

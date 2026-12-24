@@ -15,6 +15,8 @@ These 47 questions are typical when a company searches for somebody who builds, 
 3. **Go deeper** shows what makes a good answer a strong one, and links to the page that explains it.
 4. **They may ask next** is the usual second question, with a short answer in brackets.
 
+Take five to eight questions at a time, not all of them. After the last one, begin again with those that were difficult.
+
 **Basic** is for a first job. **Intermediate** is for people who do this each day. **Advanced** is for people who are called when nobody else knows.
 
 **Three rules for the interview:**
@@ -24,6 +26,13 @@ These 47 questions are typical when a company searches for somebody who builds, 
 - **"I do not know" is allowed.** Say how you would find out. For an unknown language, this is even the right answer.
 
 ## What every service needs
+
+A picture to draw while you speak:
+```cards
+terminal | Machine code | Go, Rust, C. Last stage: nearly nothing
+box | Bytecode | Java, .NET. Last stage: a runtime
+file | Source code | Python, PHP, Ruby, Node.js. Last stage: interpreter and packages
+```
 
 <details>
 <summary><strong>Basic</strong> · What do you look at first when you get an unknown repository?</summary>
@@ -41,7 +50,7 @@ These 47 questions are typical when a company searches for somebody who builds, 
 
 **Short answer.** A compiled language such as Go, Rust or C becomes machine code. On the server, I need only the file, but for the right processor and C library. With bytecode, as in Java and .NET, I need a runtime. With an interpreter, as in Python, PHP or Ruby, I need the interpreter and all packages on the server.
 
-**Go deeper.** From the family follow the last stage of the image, the kind of errors and the tools. Mention that the borders are soft: Node.js compiles at run time, .NET and Java can also make machine code. [Three families](/programming/deploying/01-from-code-to-service/#three-families-of-languages).
+**Go deeper.** From the family follow the last stage of the image, the kind of errors and the tools. Mention that the borders are soft: Node.js compiles at run time, .NET and Java can also make machine code. [Three families](/programming/deploying/01-from-code-to-service/#three-families-of-languages-and-the-browser).
 
 **They may ask next.** "Where does TypeScript belong?" (It is translated into JavaScript during the build. At run time, it is Node.js.)
 
@@ -94,7 +103,7 @@ These 47 questions are typical when a company searches for somebody who builds, 
 <details>
 <summary><strong>Intermediate</strong> · <code>docker stop</code> needs ten seconds each time. Why, and is this bad?</summary>
 
-**Short answer.** The program does not react to SIGTERM, and after ten seconds it is killed. Often a shell or `npm start` is process 1 and does not pass on the signal. It is bad, because open requests are lost at each update.
+**Short answer.** The program does not react to SIGTERM, and after ten seconds it is killed. Often a shell is process 1 and does not pass on the signal, or the program itself is process 1 and has no handler for it. It is bad, because open requests are lost at each update.
 
 **Go deeper.** Repair: the exec form `CMD ["node","server.js"]`, or `exec` in the script, and a handler in the program. Process 1 has no default reaction to signals. [A clean stop](/programming/deploying/03-running-well/#a-clean-stop).
 
@@ -118,13 +127,24 @@ These 47 questions are typical when a company searches for somebody who builds, 
 
 **Short answer.** The process is not killed, but paused. In each period of 100 milliseconds, it may use only its share, and then it waits. Answers become slow, and the CPU graph does not look full.
 
-**Go deeper.** Runtimes with many threads suffer most: eight threads use up the share of 200 milliseconds in 25 milliseconds. The proof is `nr_throttled` in `cpu.stat` of the cgroup. The start of Java programs becomes very slow, and probes kill them. [CPU](/programming/deploying/03-running-well/#cpu-requests-are-paused-not-refused).
+**Go deeper.** Runtimes with many threads suffer most: with a limit of 2 CPUs, the share is 200 ms of work in each 100 ms. Eight threads together use it up after 25 ms, and then all of them stand still for 75 ms. The proof is `nr_throttled` in `cpu.stat` of the cgroup. The start of Java programs becomes very slow, and probes kill them. [CPU](/programming/deploying/03-running-well/#cpu-requests-are-paused-not-refused).
 
 **They may ask next.** "Do you set CPU limits?" (Requests always, limits only with a reason. For memory both.)
 
 </details>
 
 ## Java and .NET
+
+The picture for every question about memory:
+```boxes
+title A Java program in a container with 1 GiB
+row full heap
+seg heap | too small: OutOfMemoryError, the program says it | orange
+seg other | threads, code, buffers | blue
+row full container
+seg heap | allowed to be large | green
+seg other | no room left: 137, nobody says anything | red
+```
 
 <details>
 <summary><strong>Basic</strong> · What is the difference between JDK, JRE and JVM?</summary>
@@ -153,7 +173,7 @@ These 47 questions are typical when a company searches for somebody who builds, 
 
 **Short answer.** A `.war` needs an application server such as Tomcat, which can hold several applications. An executable `.jar` brings its server inside, so `java -jar` is enough. In containers, the `.jar` is usual: one program, one container.
 
-**Go deeper.** For a `.war` in a container: one per image, in `webapps/ROOT.war`. Trap: Tomcat 10 and newer uses `jakarta.*` instead of `javax.*`, so old applications need Tomcat 9 or a conversion. [Java applications](/programming/deploying/05-java-applications/).
+**Go deeper.** For a `.war` in a container: one per image, in `webapps/ROOT.war`. Trap: Tomcat 10 and newer uses `jakarta.*` instead of `javax.*`, so old applications need a conversion, or Tomcat 9, whose support ends on March 31, 2027. [Java applications](/programming/deploying/05-java-applications/).
 
 **They may ask next.** "Why do we split a Spring Boot jar into layers?" (Libraries seldom change. So only the small layer with own code is sent again.)
 
@@ -184,7 +204,7 @@ These 47 questions are typical when a company searches for somebody who builds, 
 <details>
 <summary><strong>Advanced</strong> · When would you use GraalVM native images, and what do they cost?</summary>
 
-**Short answer.** When the start time or the memory is important: functions in the cloud, command-line tools, many small services. They start in milliseconds and need a fraction of the memory. The price: long builds that need much memory, no adaptation at run time, and trouble with reflection.
+**Short answer.** When the start time or the memory is important: functions in the cloud, command-line tools, many small services. They start in milliseconds and need a fraction of the memory. The price: long builds that need much memory, no adaptation at run time (the JVM makes busy code faster while it runs), and trouble with reflection (the program looks for classes by their name while it runs).
 
 **Go deeper.** Mention the alternatives: class data sharing and the AOT cache of new Java versions make the normal JVM start faster without these costs. [Java applications](/programming/deploying/05-java-applications/).
 
@@ -195,7 +215,7 @@ These 47 questions are typical when a company searches for somebody who builds, 
 <details>
 <summary><strong>Basic</strong> · What is the difference between .NET Framework and .NET?</summary>
 
-**Short answer.** .NET Framework, up to 4.8, is the old one, only for Windows, and part of the system. .NET, formerly .NET Core, runs on Linux too, comes each November and is installed beside each other. New projects use .NET.
+**Short answer.** .NET Framework, up to 4.8.1, is the old one, only for Windows, and part of the system. .NET, formerly .NET Core, runs on Linux too, comes each November, and several versions can be installed side by side. New projects use .NET.
 
 **Go deeper.** Look at `TargetFramework`: `net48` means Windows, IIS or Windows containers, `net10.0` runs in Linux containers. [.NET basics](/programming/deploying/07-dotnet-basics/).
 
@@ -344,7 +364,7 @@ These 47 questions are typical when a company searches for somebody who builds, 
 
 **Short answer.** I need a core dump and the debug symbols of exactly this build. I allow core files, see where the kernel writes them, and open the dump with `gdb`. `bt` shows the line. If it is in memory that was already destroyed, a build with AddressSanitizer in the test helps more.
 
-**Go deeper.** Keep the symbols of each release, with the build ID. Without them, the dump only shows numbers. [C and C++](/programming/deploying/15-c-and-cpp/).
+**Go deeper.** Keep the symbols of each release, with the build ID, a number in the program and in the file with the names that shows that both belong together. Without them, the dump only shows numbers. [C and C++](/programming/deploying/15-c-and-cpp/).
 
 **They may ask next.** "Where do core files go in Kubernetes?" (`core_pattern` belongs to the server, not to the container. So it must be set there.)
 
@@ -420,6 +440,18 @@ These 47 questions are typical when a company searches for somebody who builds, 
 
 ## Kubernetes for applications
 
+The picture for an update:
+```scene
+title One pod goes
+k crown 0,1 "Kubernetes"
+s switch 60,0 "Service"
+p server 60,2 "Old pod"
+g person 100,1 "Guests"
+step Two messages go out at the same time. | k>s "send nobody" blue ; k>p "stop" orange | hi k
+step `preStop` keeps the door open until the first message has arrived everywhere. | s>g "other pods" green | hi p
+step Then SIGTERM, the open requests are finished, and the pod ends. | p>g "last answers" green | hi p
+```
+
 <details>
 <summary><strong>Basic</strong> · What do readiness and liveness probes do?</summary>
 
@@ -449,7 +481,7 @@ These 47 questions are typical when a company searches for somebody who builds, 
 
 **Go deeper.** "BackOff" is only the pause between the tries, not the fault. [Reading the state](/programming/deploying/18-kubernetes/#reading-the-state-of-a-pod).
 
-**They may ask next.** "The log is empty. What now?" (Start the image with another command, or `kubectl debug` with a copy of the pod, and start the program by hand.)
+**They may ask next.** "The log is empty. What now?" (Start the image with another command, or make a copy of the pod with `kubectl debug --copy-to`, and start the program by hand.)
 
 </details>
 
@@ -460,7 +492,7 @@ These 47 questions are typical when a company searches for somebody who builds, 
 
 **Go deeper.** For CPU: request about the average under load. A limit slows down without a message. [Memory and CPU](/programming/deploying/18-kubernetes/#memory-and-cpu).
 
-**They may ask next.** "What happens on a full server?" (Pods that use more than their request are thrown out first.)
+**They may ask next.** "What happens on a full server?" (Kubernetes throws pods out, first those that use more than their request.)
 
 </details>
 
@@ -487,6 +519,14 @@ These 47 questions are typical when a company searches for somebody who builds, 
 </details>
 
 ## Troubleshooting
+
+Four classes, and the first look for each:
+```cards
+gear | It calculates | CPU high. Profiler of the language
+clock | It waits | CPU low. ss, /proc, strace: for whom?
+bad | It is gone | Exit code, last lines of the log
+question | It works | Then the fault is on the way: port, address, proxy, DNS
+```
 
 <details>
 <summary><strong>Basic</strong> · A user says "the page is slow". What do you ask first?</summary>

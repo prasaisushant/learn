@@ -39,11 +39,17 @@ step **Regenerated** (ISR): a printed menu that is printed again when it is olde
 step **Dynamic:** drawn for each visit, like a waiter who tells you the soup of today. It may know who you are. | v>s "request" green ; s>d "question" green ; s>v "page" green | hi s
 ```
 
-On the server, a component may use the database and secrets, because this code **never travels to the browser**. The file says where it runs: a file with `'use client'` in its first line also goes to the browser. All others stay on the server.
+A **component** is one part of a page: a button, a price list, the head of the page. In Next.js, there are two kinds. A **server component** is drawn only on the server. It may use the database and secrets, because its code does not travel to the browser. A **client component** also goes to the browser, because it must react there, for example to a click.
+
+Where is the border? A file with `'use client'` in its first line goes to the browser, **and also every file that it imports**. These have no sign of their own! So a helper file with a password in it can become public, because somebody used it in a button. Developers write `import 'server-only'` into such files. Then the build stops before this can happen.
+
+The second hole is the **data**. What a server component hands over to a client component is written into the page. If it hands over the whole customer, although the page shows only the name, everybody can read the rest in the source of the page. Only the needed fields may be handed over.
 
 :::tip[First visit?]
 Do steps 1 to 4 of the [lab](#demo-lab): the build output, the riddle of the two pages, and pages that draw themselves again. Then read [the standalone server](#the-standalone-server).
 :::
+
+**Hydration:** the browser gets a finished page, but the buttons are still dead. Now React starts in the browser, takes over this page and wires up the buttons. For this, it draws the page once more for itself, and expects **exactly the same result**. If the server draws "9:00" in UTC and the browser "14:45" in Kathmandu, you see a `Hydration failed` error in the console. This is a fault in the program, not in your server. The developers must fix the time zone, or draw this part only in the browser.
 
 ## Why this matters
 
@@ -109,6 +115,8 @@ Route (app)      Revalidate  Expire
 
 **The database during the build:** static pages with data ask for the data **while the image is built**. So `next build` fails if the build machine cannot reach the database. Either the page is made dynamic, or the build gets access. Do not give a build machine the password of the production database.
 
+**A slow `ƒ` page with little CPU?** Often it asks five questions one after the other, although none needs the answer of the one before. This is called a **waterfall**. Five times 200 ms make one second, and more copies do not change it. The developers can ask all at once (`Promise.all`), or send the slow part later.
+
 ### The standalone server
 
 `next start` needs the whole `node_modules`. In our small example, these are 360 MB. The setting `output: 'standalone'` in `next.config.mjs` makes Next.js look which files are really used, and collect them:
@@ -161,9 +169,23 @@ CMD ["node", "server.js"]
 
 So with one image for all stages, a page that shows settings must be dynamic. The developers write `await connection()` before they read the variable.
 
-Files such as `.env.production` are read during the build too. `.dockerignore` should contain `.env*`, or secrets travel into the image.
+Files such as `.env.production` are read during the build too. `.dockerignore` should contain `.env*`, or secrets travel into the image. Then the build must get its values in another way: a public one with `--build-arg NEXT_PUBLIC_API_URL=...` and a line `ARG` in the Dockerfile, a secret one with a [secret mount](/programming/deploying/02-container-images/#what-must-stay-out).
 
 ### Several copies
+
+```scene
+title "Refresh the prices now", with three copies
+e person 0,1 "Editor" "new price"
+l balancer 30,1 "Load balancer"
+a server 65,0 "Copy 1" "own cache"
+b server 65,1 "Copy 2" "own cache"
+c server 65,2 "Copy 3" "own cache"
+r db 100,1 "Redis" "common cache"
+step The editor presses "refresh". The load balancer gives this one request to **one** copy. | e>l>a "refresh" blue | hi a
+step Copy 1 shows the new price. Copies 2 and 3 have heard nothing, and show the old one. | | hi b
+step With a common cache, all three read their pages from the same place. | a>r "" green ; b>r "" green ; c>r "" green | hi r
+step Now one refresh is enough. The page is gone from the common cache, and everybody gets the new one. | e>l>a>r "refresh" green | hi r
+```
 
 What belongs together must be the same in all copies:
 
@@ -175,6 +197,20 @@ What belongs together must be the same in all copies:
 | Old and new version during an update | Missing scripts, see [the white page](/programming/deploying/11-react/#caching-the-names-with-the-strange-letters) | `deploymentId`: if the versions differ, the browser loads the page again |
 | Build | Two builds of the same code are not equal | **Build once**, use this image everywhere |
 
+**How is the common cache connected?** A `cacheHandler` is a small file in the project with a few functions: get a page, store a page, forget everything with this name. The developers write it, or take a ready package for Redis. It is switched on in the configuration:
+
+```js title="next.config.mjs"
+import { fileURLToPath } from 'node:url';
+
+export default {
+  output: 'standalone',
+  cacheHandler: fileURLToPath(new URL('./cache-handler.js', import.meta.url)),
+  cacheMaxMemorySize: 0,
+};
+```
+
+The last line switches off the additional cache in the memory of each copy. Your part is a Redis and its address as a variable **at run time**, for example `REDIS_URL`. Also ask: what happens if Redis is down? A good handler then draws the page anew, and does not stop. (We have not built this in the lab.)
+
 A **Server Action** (also *Server Function*) is a function on the server that a form in the browser can call directly, without an API written by hand.
 
 ### Security: update this one quickly
@@ -183,15 +219,18 @@ A frontend made of files has hardly any surface for an attack. A server has. In 
 
 What you take from it:
 
-- Know which services run a framework with server components, and in which version. `npm ls next react` answers it.
+- Know which services run a framework with **React** Server Components, and in which version. Next.js is the usual one, and React Router can use them too. Nuxt, SvelteKit and Angular do not have them. `npm ls next react` answers it.
 - Have a way to bring an update online in hours, not in weeks.
 - Normal user, no secrets that are not needed, and rules for outgoing connections make the damage smaller.
-- **A login check only in `proxy.ts`** (called `middleware.ts` before version 16) is not enough. In March 2025, a header could jump over it (CVE-2025-29927). The check belongs also to the place where the data is read.
+- **A login check only in `proxy.ts`** (called `middleware.ts` before version 16) is not enough. This file runs on the server **before** each page: it sends visitors to another address, adds headers or looks at the login. A slow line in it makes every page slow, and an error in it stops all pages. In March 2025, a header could jump over it (CVE-2025-29927). The check belongs also to the place where the data is read.
 
 ### Behind nginx
 
 - **Streaming:** Next.js sends the frame of a page first, and slow parts later. nginx collects answers by default and destroys the effect. The header `X-Accel-Buffering: no` from the program, or `proxy_buffering off`, lets it through.
-- **Pictures:** the part `next/image` makes small versions of pictures at run time (`/_next/image?...`). This needs CPU and memory. Cache the results in the CDN.
+- **The own address:** the program must know how the visitor calls it. nginx sends it in `Host`, `X-Forwarded-Host` and `X-Forwarded-Proto`. A library for logins wants the public address as a setting too, for example `AUTH_URL=https://shop.example.com`. If the login leads to `http://localhost:3000`, one of these is missing.
+- **Under a path:** for `/docs`, the developers set `basePath: '/docs'`, fixed during the build. nginx must pass the path on **unchanged**, and your health check needs it too.
+- **Pictures:** the part `next/image` makes small versions of pictures at run time (`/_next/image?...`). This needs CPU and memory. Cache the results in the CDN. Pictures from other hosts are allowed only if the host stands under `images.remotePatterns` in the configuration (a new build is needed). Never allow all hosts: strangers could use your server for their pictures, or let it fetch internal addresses.
+- **The disk fills up:** each picture in each size becomes a file in `.next/cache`, and so do answers of other services. In Kubernetes, put this folder on an `emptyDir` with a `sizeLimit`, and set an alarm on the disk.
 - `/_next/static/` may be cached for a year. For pages, respect the `Cache-Control` header of Next.js. `s-maxage` in it is only for caches in the middle, such as a CDN.
 
 ### The other frameworks
@@ -219,10 +258,18 @@ SvelteKit and Astro choose the target with an **adapter**: `adapter-node`, `adap
 2. You ask ten times in a row: `curl -sI https://.../prices | grep -i -E 'cache|age'`. `x-nextjs-cache: HIT` in all of them. So all answers come from a cache.
 3. **The build output** says for `/prices`: `○`, Revalidate `1h`. So each copy may show an old page for up to an hour, counted from its own last drawing.
 4. The editors use a button "refresh now". It calls `revalidateTag`. The load balancer sent this call to **one** copy of five.
-5. **Now:** restart the copies one after the other? No! The new containers would begin with the page **from the build**, which is still older. You call the refresh in each copy directly.
+5. **Now:** restart the copies one after the other? No! The new containers would begin with the page **from the build**, which is still older. You call the refresh in each copy directly, past the load balancer:
+
+   ```bash norun
+   for port in 8130 8131; do
+     curl -s -X POST -H "Authorization: Bearer $REFRESH_TOKEN" http://localhost:$port/api/refresh
+   done
+   ```
+
+   Here, the copies have ports of their own. In Kubernetes, you take the addresses of the pods. The path `/api/refresh` is one that the developers have made. It must ask for a password, or strangers can empty your cache.
 6. **For the future:** a `cacheHandler` with Redis. All five read and forget together.
 
-Step 5 is worth remembering: with static pages, a restart brings back the state of the build.
+Step 5 is worth remembering: with static pages, **a new container brings back the state of the build**. (`docker restart` is different. It keeps the disk of the container, and the regenerated pages are files on it.)
 
 ## Demo lab
 
@@ -274,14 +321,14 @@ sleep 2
 ```
 
 ```text
-sha256:2737276e2fe4f4a026bde53eedf5b25d428270791d474b53ca6a591e0d07565d
-b62c9efce412383d5f0b22da5eb292c2c248c8963102477e1c5bce165cb7a8bf
+sha256:a1c2c7624cb1f19374a48c33c21ce2e44bc89cab8cb9afbf2259f3c582a97f5a
+b056007bc06337804200e8bdd63b970aeafbe675fa853859073d0c3e28fc442c
 Blue Cup, branch not set
-drawn at 09:43:23
+drawn at 11:33:42
 order page of airport, drawn by airport1
 ```
 
-The first page is a photo from the build. The variable came too late for it.
+The first page is a photo from the build. The variable came too late for it. (`--hostname` gives the container a name, so that `drawn by` shows a readable one. The server still listens on `0.0.0.0`, because the Dockerfile sets `HOSTNAME`.)
 
 **3. A page that draws itself again.** `/prices` may be 5 seconds old:
 
@@ -291,15 +338,20 @@ sleep 1
 ./show.sh http://localhost:8130/prices
 sleep 6
 ./show.sh http://localhost:8130/prices
+sleep 1
+./show.sh http://localhost:8130/prices
 ```
 
 ```text
-prices drawn by buildkitsandbox at 09:43:23
-prices drawn by airport1 at 09:46:04
-prices drawn by airport1 at 09:46:04
+prices drawn by buildkitsandbox at 11:33:42
+prices drawn by airport1 at 11:33:47
+prices drawn by airport1 at 11:33:47
+prices drawn by airport1 at 11:33:54
 ```
 
 Look at the names. The first answer was drawn by `buildkitsandbox`: this is the name of the machine that built the image. A visitor gets the old page and at the same time starts the drawing of a new one. **The next** visitor gets it.
+
+The third line looks like a fault: six seconds later, and still the same old page. But it is the same rule again. The page was too old, so this visitor got it once more, and started a new drawing. The fourth visitor, one second later, sees the new time.
 
 **4. Two copies, two caches.** Start a second copy, and ask the two in turn:
 
@@ -314,11 +366,11 @@ sleep 2
 ```
 
 ```text
-f5803b4a5c29391b13d6e96a701a8d360c96425eaa78e4cb6a1e97416359d35a
-prices drawn by airport1 at 09:46:11
-prices drawn by buildkitsandbox at 09:43:23
-prices drawn by airport1 at 09:46:11
-prices drawn by airport2 at 09:46:13
+671c04b9e0716b6721dee2cbd866dcd1a8439b32069a36f5f2609b2648fdabe3
+prices drawn by airport1 at 11:33:54
+prices drawn by buildkitsandbox at 11:33:42
+prices drawn by airport1 at 11:33:54
+prices drawn by airport2 at 11:33:57
 ```
 
 Two copies, two different pages at the same moment. With prices, somebody will complain. And the new copy began with the oldest page of all.
@@ -340,7 +392,19 @@ Cache-Control: s-maxage=5, stale-while-revalidate=31535995
 Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate
 ```
 
+The first header has three values:
+
+| `x-nextjs-cache` | Meaning |
+| --- | --- |
+| `HIT` | The page came from the cache and was fresh |
+| `STALE` | It came from the cache and was too old. A new one is being drawn now |
+| `MISS` | There was none. It was drawn for you |
+
+If you type slowly, you see `STALE` for `/prices`, because its five seconds are over.
+
 A CDN may keep `/` for a year (31,536,000 seconds), `/prices` for 5 seconds, and `/order` not at all.
+
+**Is a year for `/` not dangerous?** Yes, it is. On the [page before](/programming/deploying/11-react/#caching-the-names-with-the-strange-letters) you learned that a page without a hash in its name must not be kept for long. The year is only for a CDN that is **emptied at each deployment**, as Vercel does it. (`s-maxage` does not count for browsers.) If your CDN is not emptied, let it keep only `/_next/static/`, and no pages.
 
 **6. How large is it?**
 
@@ -354,7 +418,7 @@ docker rm -f airport1 airport2
 ```text
 381MB
 37M	/app
-airport1 44.93MiB / 15.71GiB
+airport1 45.92MiB / 15.71GiB
 airport1
 airport2
 ```
@@ -484,7 +548,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - Nuxt
 ! Otherwise, forms fail with 403.
 
-? You restart a container with a regenerated page. Which page does it show first?
+? You replace a container by a new one from the same image. Which version of a regenerated page does it show first?
 - The newest one
 + The one from the build
 - None
@@ -507,6 +571,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
+- **Leaving Vercel?** Do not compare only the bill. Count your hours, and write down what Vercel did for you: CDN, common cache, pictures, a preview for each pull request, old and new version side by side. Rules about where data may lie can also decide.
+- **Edge runtime:** some pages can run in the many cities of a CDN, near the visitor. But this is not the complete Node.js: no native modules, little time and memory, and often no direct connection to a database. And if the database is far away, each question travels there and back. Draw near the data, not near the visitor.
 - **OpenNext** is a project that runs Next.js on AWS Lambda and Cloudflare. Next.js itself has a common interface for such platforms, the *adapters*.
 - **Memory:** `next build` needs much more than the running server. A pipeline with 2 GB often stops with "heap out of memory" or 137.
 - **Build cache:** if the pipeline keeps `.next/cache` between builds, they get much faster. Never copy this folder into the final image.
@@ -548,7 +614,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Primary sources
 
 - [Next.js: self-hosting](https://nextjs.org/docs/app/guides/self-hosting) and [`output`](https://nextjs.org/docs/app/api-reference/config/next-config-js/output)
-- [Next.js: security advisory of December 2025](https://nextjs.org/blog/CVE-2025-66478)
+- [Next.js: security advisory of December 2025](https://nextjs.org/blog/CVE-2025-66478) (Next.js has a number of its own for the same fault, CVE-2025-66478)
 - [Nuxt: deployment](https://nuxt.com/docs/getting-started/deployment)
 - [SvelteKit: Node servers](https://svelte.dev/docs/kit/adapter-node)
 - [React Router: deploying](https://reactrouter.com/start/framework/deploying)

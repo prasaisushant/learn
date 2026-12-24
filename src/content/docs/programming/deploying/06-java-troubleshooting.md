@@ -89,7 +89,7 @@ flowchart TB
       Y["Young<br/>new objects"] -->|survived several cleanings| O["Old<br/>long-lived objects"]
     end
     M["Metaspace<br/>loaded classes"]
-    C["Code cache<br/>machine code of the JIT"]
+    C["Code cache<br/>machine code of the JIT compiler"]
     T["Thread stacks<br/>up to 1 MB each"]
     B["Direct buffers<br/>network, files"]
   end
@@ -125,7 +125,23 @@ docker run --rm --pid container:NAME --cap-add SYS_PTRACE eclipse-temurin:25-jdk
 | `eclipse-temurin:25-jdk` | An image with the tools. The version should be the same as in the service |
 | `jcmd 1 Thread.print` | Ask process 1 to print its threads |
 
-In Kubernetes, the same idea is `kubectl debug -it POD --image=eclipse-temurin:25-jdk --target=CONTAINER --profile=sysadmin -- jcmd 1 Thread.print`. Your cluster must allow this profile.
+In Kubernetes, the same idea is:
+
+```bash norun
+kubectl debug -it POD --image=eclipse-temurin:25-jdk --target=CONTAINER --profile=sysadmin -- jcmd 1 Thread.print
+```
+
+| Part | Meaning |
+| --- | --- |
+| `debug -it POD` | Put one more container into this running pod, and connect it with your terminal |
+| `--image` | The image with the tools |
+| `--target=CONTAINER` | See the processes of this container of the pod |
+| `--profile=sysadmin` | The rights that `SYS_PTRACE` gives in Docker, and more. Your cluster must allow this profile |
+| `--` | Here ends `kubectl`, and the command for the new container begins |
+
+[Kubernetes for applications](/programming/deploying/18-kubernetes/) shows this in a real cluster.
+
+**If you get `AttachNotSupportedException`**, check four things: the right is missing (`SYS_PTRACE`), the process ID is wrong, the tool runs as another user than the service, or the JVM is so stuck that it does not react any more. In the last case, `kill -QUIT` is worth a try. The very last tool is `jhsdb jstack --pid 1`: it reads the memory from outside and needs no answer from the JVM.
 
 | `jcmd 1 ...` | Shows |
 | --- | --- |
@@ -220,6 +236,19 @@ This is a **pause** (*stop the world*).
 Most objects live only for a moment, for example during one request. So the heap has two parts. New objects are in the **young** part, which
 is cleaned often and quickly. What survives several cleanings moves to the **old** part.
 
+```scene
+title Two rounds through the café
+n box 0,0.6 "New cups" "the program makes objects"
+y folder 40,0.6 "Young" "small, quick to clean"
+o folder 80,0 "Old" "large, slow to clean"
+g bad 80,1.8 "Gone" "memory is free again"
+step The program works and makes objects. All begin in the young part. | n>y "new" blue | hi y
+step The young part is full. A short pause: who still has a guest? Most have none. | y>g "most" green | hi g
+step What is still in use after several rounds moves to the old part: open sessions, caches. | y>o "a few" orange | hi o
+step One day, the old part is full too. Now everything is cleaned in **one long pause**, a *full* cleaning. | o>g "what is unused" red | hi o
+step If nobody lets go of a cup, nothing gets free. This is a leak, and the end is `OutOfMemoryError`. | | hi o
+```
+
 | Collector | Good for | Switch on |
 | --- | --- | --- |
 | **Serial** | Small containers. One thread, everything stands still | `-XX:+UseSerialGC`. Chosen by itself below 2 CPUs or about 1.8 GB |
@@ -227,13 +256,23 @@ is cleaned often and quickly. What survives several cleanings moves to the **old
 | **Parallel** | Batch jobs: highest total work, longer pauses | `-XX:+UseParallelGC` |
 | **ZGC** | Very large heaps, pauses below a millisecond, uses more CPU | `-XX:+UseZGC` |
 
-**Look at it:** `-Xlog:gc` writes one line per cleaning. It costs nearly nothing and can stay on.
+Two facts about large heaps: from about 32 GB on, Java needs 8 bytes instead of 4 for each reference. So a heap of 36 GB holds hardly more than one of 31 GB. And with ZGC, the word `Allocation Stall` in the log means that the program makes objects faster than the collector can clean. It needs more heap or more CPU.
+
+**Look at it:** `-Xlog:gc` writes one line per cleaning. It costs nearly nothing and can stay on. To write into files that do not grow forever: `-Xlog:gc*:file=/logs/gc.log:time,uptime:filecount=5,filesize=20m`.
 
 ```text title="Example"
 [312.408s][info][gc] GC(87) Pause Young (Normal) (G1 Evacuation Pause) 812M->301M(1024M) 6.120ms
 ```
 
-Read: 312 seconds after the start, cleaning number 87, only the young part, from 812 MB down to 301 MB, of a heap of 1024 MB, in 6 milliseconds.
+| Part | Meaning |
+| --- | --- |
+| `[312.408s]` | Seconds since the start of the program |
+| `[info][gc]` | Level and topic of the message |
+| `GC(87)` | Cleaning number 87 |
+| `Pause Young (Normal)` | A pause, and only the young part. `Pause Full` cleans everything |
+| `(G1 Evacuation Pause)` | **The reason.** This one is the normal case in G1. `Allocation Failure` means: there was no room for a new object. `G1 Humongous Allocation`: a very large object came, at least half a region of the heap, for example a whole file in memory |
+| `812M->301M(1024M)` | Before, after, and the size of the heap |
+| `6.120ms` | How long everybody stood still |
 
 ```boxes
 title What the numbers tell you
@@ -256,9 +295,11 @@ seg again and again | then OutOfMemoryError | red
 | --- | --- | --- |
 | `Java heap space` | The heap is full | Heap dump. Leak, or simply too small |
 | `GC overhead limit exceeded` | It only cleans and no longer works | The same |
-| `Metaspace` | Too many loaded classes | Often several deployments in one Tomcat without a restart |
+| `Metaspace` | Too many loaded classes | Right at the start: the limit `-XX:MaxMetaspaceSize` is too small. After days: old classes are never let go, often after several deployments in one Tomcat without a restart. `jcmd 1 VM.classloader_stats` shows who holds how many |
 | `Cannot reserve ... direct buffer memory` | Memory for network and files, outside of the heap | `-XX:MaxDirectMemorySize`, often a library such as Netty |
 | `unable to create native thread` | Linux gives no more threads | The limit of processes (`pids`) of the container, or thousands of threads because of a fault |
+
+**Leak or one huge request?** Both end with `Java heap space`, but they look different. A leak climbs for hours or days. A huge request comes from one second to the next: somebody exports all orders of ten years, and the program loads them into memory at once. Then look at the access log of this second, and find the request in the heap dump. The repair is to work in pages or in a stream, and to limit the size.
 
 No message and exit code 137? Then it was the kernel, not Java. See the [lesson about limits](/programming/deploying/03-running-well/).
 
@@ -298,7 +339,28 @@ It contains everything: passwords, tokens, customer data. Treat it like a copy o
 - **Direct buffers** of network libraries. By default they may grow as large as the heap.
 - **Native libraries**, for example for pictures.
 
-Java can count by itself with **Native Memory Tracking**: start with `-XX:NativeMemoryTracking=summary`, then `jcmd 1 VM.native_memory summary`. It costs some percent of speed.
+Java can count by itself with **Native Memory Tracking**: start with `-XX:NativeMemoryTracking=summary`, then `jcmd 1 VM.native_memory summary scale=MB`. It costs some percent of speed. Here are some lines from our small service (we do it ourselves in step 8 of the lab):
+
+```text title="Shortened"
+Total: reserved=1493MB, committed=34MB
+-                 Java Heap (reserved=128MB, committed=8MB)
+-                     Class (reserved=1024MB, committed=0MB)
+-                    Thread (reserved=15MB, committed=1MB)
+-                      Code (reserved=242MB, committed=7MB)
+```
+
+- **`reserved`** is only a promise, like a table with a sign "reserved". It costs nothing, so do not be afraid of large numbers.
+- **`committed`** is memory that Java has really taken. Compare **this** number with the limit of the container.
+- `Thread` grows: too many threads. `Class` and `Metaspace` grow: classes are never let go. `Other` holds the direct buffers.
+- All lines are small, but the RSS is large? Then it is a native library, which Java cannot count.
+
+### JMX: the old window
+
+**JMX** is the built-in way to look into a JVM and to change it while it runs. Each part of the program can show its numbers as **MBeans**. Tomcat, Kafka and many bought programs have no Actuator, but they have JMX. For Prometheus, there is the **JMX exporter**. It is an agent, so you add it with `-javaagent:` and need no change in the program. It then answers with metrics on a port of its own.
+
+:::danger[Never open JMX without a login]
+Whoever reaches an open JMX port can run any code in this JVM. Let it listen only on `localhost` and use a tunnel or `kubectl port-forward`, or switch on login and TLS. If you only want metrics, use the exporter.
+:::
 
 ### Flight Recorder: the film
 
@@ -351,22 +413,36 @@ sleep 2
 curl -s http://localhost:8095/
 docker kill -s QUIT trouble
 sleep 1
-docker logs trouble 2>&1 | grep -A3 '"main"\|"worker-1"' | cut -c1-110
+docker logs trouble 2>&1 | grep -A12 '"worker-1"' | cut -c1-110
 curl -s http://localhost:8095/
 ```
 
 ```text
-76e36390b345b2298b7b465bc41b82f0d955876d4c3a506c4b83fd0813cb30fd
+5bd27e0aa94fc9b36ec0fc388f81a9566f87534ee5e9294ce33b180060f64c43
 ok
 trouble
-"worker-1" #22 [23] prio=5 os_prio=0 cpu=53.82ms elapsed=0.08s tid=0x00007ff3600056e0 nid=23 waiting on condit
+"worker-1" #22 [23] prio=5 os_prio=0 cpu=55.51ms elapsed=0.09s tid=0x00007f89ec0056e0 nid=23 waiting on condit
    java.lang.Thread.State: WAITING (parking)
 	at jdk.internal.misc.Unsafe.park(java.base@25.0.5.1/Native Method)
 	- parking to wait for  <0x00000000f82937c0> (a java.util.concurrent.locks.AbstractQueuedSynchronizer$Conditio
+	at java.util.concurrent.locks.LockSupport.park(java.base@25.0.5.1/Unknown Source)
+	at java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionNode.block(java.base@25.0.5.1/Unknown Sourc
+	at java.util.concurrent.ForkJoinPool.unmanagedBlock(java.base@25.0.5.1/Unknown Source)
+	at java.util.concurrent.ForkJoinPool.managedBlock(java.base@25.0.5.1/Unknown Source)
+	at java.util.concurrent.locks.AbstractQueuedSynchronizer$ConditionObject.await(java.base@25.0.5.1/Unknown Sou
+	at java.util.concurrent.LinkedBlockingQueue.take(java.base@25.0.5.1/Unknown Source)
+	at java.util.concurrent.ThreadPoolExecutor.getTask(java.base@25.0.5.1/Unknown Source)
+	at java.util.concurrent.ThreadPoolExecutor.runWorker(java.base@25.0.5.1/Unknown Source)
+	at java.util.concurrent.ThreadPoolExecutor$Worker.run(java.base@25.0.5.1/Unknown Source)
 ok
 ```
 
-It still answers. The signal only asked for a dump. `worker-1` waits for work.
+It still answers. The signal only asked for a dump. Now read the lines from the top:
+
+- `WAITING (parking)`: the thread was put to sleep, like a parked car, until somebody wakes it. `waiting on condition` in the first line says the same.
+- `java.base@25...` marks lines of Java itself. They are never your fault. `Native Method` means that this one is written in C.
+- `parking to wait for <0x...>` names the object for which it waits. The number is only a name for this object.
+- `LinkedBlockingQueue.take` is the line that tells the story: *take* something out of the queue. `worker-1` stands at an empty queue and **waits for work**. This is healthy.
 
 **2. Make a deadlock.** We sell and deliver at the same moment. `-m 2` lets `curl` give up after 2 seconds:
 
@@ -380,23 +456,23 @@ curl -s -m 2 http://localhost:8095/sell & curl -s -m 2 http://localhost:8095/del
 Found one Java-level deadlock:
 =============================
 "worker-5":
-  waiting to lock monitor 0x00007ff3440032d0 (object 0x00000000f8279fb0, a java.lang.Object),
+  waiting to lock monitor 0x00007ff98c0032d0 (object 0x00000000f8279fa0, a java.lang.Object),
   which is held by "worker-6"
 
 "worker-6":
-  waiting to lock monitor 0x00007ff3480031f0 (object 0x00000000f8279fa0, a java.lang.Object),
+  waiting to lock monitor 0x00007ff9900032c0 (object 0x00000000f8279fb0, a java.lang.Object),
   which is held by "worker-5"
 "worker-5":
-	at Trouble.bothInOrder(Trouble.java:22)
-	- waiting to lock <0x00000000f8279fb0> (a java.lang.Object)
-	- locked <0x00000000f8279fa0> (a java.lang.Object)
-	at Trouble.handle(Trouble.java:44)
-	at Trouble.lambda$main$1(Trouble.java:61)
-"worker-6":
 	at Trouble.bothInOrder(Trouble.java:22)
 	- waiting to lock <0x00000000f8279fa0> (a java.lang.Object)
 	- locked <0x00000000f8279fb0> (a java.lang.Object)
 	at Trouble.handle(Trouble.java:45)
+	at Trouble.lambda$main$1(Trouble.java:61)
+"worker-6":
+	at Trouble.bothInOrder(Trouble.java:22)
+	- waiting to lock <0x00000000f8279fb0> (a java.lang.Object)
+	- locked <0x00000000f8279fa0> (a java.lang.Object)
+	at Trouble.handle(Trouble.java:44)
 	at Trouble.lambda$main$1(Trouble.java:61)
 ```
 
@@ -420,17 +496,24 @@ Yes, with six threads. This is why such a fault can hide for days. Each time it 
 ```bash
 curl -s -m 1 http://localhost:8095/roast
 ./tools.sh trouble top -H -b -n1 -p 1 | sed -n 7,8p
-./tools.sh trouble jcmd 1 Thread.print | grep -A3 'Trouble.roast' | head -4
+./tools.sh trouble jcmd 1 Thread.print | grep -A6 '\[23\]'
 ```
 
 ```text
     PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
-     23 10001     20   0 3171872  54016  24256 R  99.9   0.3   0:01.40 worker-1
+     23 10001     20   0 3171872  55872  24992 R  90.9   0.3   0:01.45 worker-1
+"worker-1" #22 [23] prio=5 os_prio=0 cpu=1897.09ms elapsed=5.98s tid=0x00007ff9a80056e0 nid=23 runnable  [0x00007ff9f9594000]
+   java.lang.Thread.State: RUNNABLE
 	at Trouble.roast(Trouble.java:34)
 	at Trouble.handle(Trouble.java:47)
 	at Trouble.lambda$main$1(Trouble.java:61)
-	at Trouble$$Lambda/0x0000000013040440.handle(Unknown Source)
+	at Trouble$$Lambda/0x0000000020040440.handle(Unknown Source)
+	at com.sun.net.httpserver.Filter$Chain.doFilter(jdk.httpserver@25.0.5.1/Unknown Source)
 ```
+
+We took the number from `top` (here 23, in the column `PID`) and searched for `[23]` in the dump. If your number is another one, put it into the command. Both lines are the same thread: `worker-1`, state `RUNNABLE` (it works), in the method `roast`, line 34.
+
+`lambda$main$1` and `Trouble$$Lambda/0x...` with `Unknown Source` look like a fault, but they are not. These are functions without a name, for which Java makes up a name. Skip these lines.
 
 **5. Film it.**
 
@@ -447,7 +530,8 @@ docker exec trouble jfr view hot-methods /dumps/a.jfr | head -7
 
 Method                                                          Samples Percent
 --------------------------------------------------------------- ------- -------
-Trouble.roast()                                                     488 100.00%
+Trouble.roast()                                                     490  99.80%
+jdk.internal.event.ExceptionStatisticsEvent.commit(long, long)        1   0.20%
 ```
 
 **6. A leak.** We watch the heap, let 600 guests visit, and look again:
@@ -463,7 +547,7 @@ for i in 1 2 3 4 5 6; do curl -s http://localhost:8095/visit; done
 
 ```text
 trouble
-db932049e9b2b3a4af06631f0d45a829a441679629ae5639aea0d3568fa450b8
+85e3ccd124532743676e3a8d282ad043bda5bf51f5703dc96c9aa0cdf211b1cc
  num     #instances         #bytes  class name (module)
 visits kept: 100
 visits kept: 200
@@ -477,9 +561,11 @@ visits kept: 600
   65:             1           1416  [[B (java.base@25.0.5.1)
 ```
 
+The columns are: the rank by size, how many objects, how many bytes they need together (the shallow size), and the class. `[[B` is an array of byte arrays. Our `grep` found it only by accident.
+
 `grep` keeps the title line, the byte arrays and our own class. First there was no `GuestVisit` at all. Then: 600 objects of the class `Trouble$GuestVisit`, and about 60 MB of byte arrays. `GC.class_histogram` cleans the heap first, so everything in the list is really in use.
 
-**7. Until the end.** Now with the settings for every service, and with the log of the garbage collector:
+**7. Until the end.** Now with the settings for every service, and with the log of the garbage collector. Only `MaxRAMPercentage` is missing on purpose, so that the heap stays small and is full sooner:
 
 ```bash
 docker rm -f trouble
@@ -495,12 +581,12 @@ ls -l java_pid1.hprof | awk '{print $5, $9}'
 
 ```text
 trouble
-707c85bb59f8a76afe1390e08f068af26c72281d2a4ef7146c5d57b32cb491ca
-[2.269s][info][gc] GC(49) Pause Full (Allocation Failure) 119M->119M(123M) 3.048ms
-[2.272s][info][gc] GC(50) Pause Full (Allocation Failure) 119M->119M(123M) 2.834ms
+049d1d23f1f01926023f7fc2091a9477b4a4295e341c4448c3f4757483826d5c
+[2.301s][info][gc] GC(49) Pause Full (Allocation Failure) 119M->119M(123M) 2.970ms
+[2.304s][info][gc] GC(50) Pause Full (Allocation Failure) 119M->119M(123M) 2.942ms
 java.lang.OutOfMemoryError: Java heap space
 Dumping heap to /dumps/java_pid1.hprof ...
-Heap dump file created [128582170 bytes in 0.095 secs]
+Heap dump file created [128582170 bytes in 0.099 secs]
 Terminating due to java.lang.OutOfMemoryError: Java heap space
 code 3
 128582170 java_pid1.hprof
@@ -508,7 +594,34 @@ code 3
 
 The heap limit was 128 MB, a quarter of 512. Look at the lines with `Pause Full`: nothing is freed any more. If you have Eclipse MAT, open the file and look at "Leak Suspects".
 
-**8. Clean up** when you have done the exercises: `./teardown.sh`.
+**8. Count the memory outside of the heap.** For this, Java must be told at the start to count:
+
+```bash
+docker rm -f trouble
+docker run -d --name trouble -m 512m -p 8095:8080 -e JAVA_TOOL_OPTIONS="-XX:NativeMemoryTracking=summary" trouble
+sleep 2
+./tools.sh trouble jcmd 1 VM.native_memory summary scale=MB | grep -E '^Total|^- '
+```
+
+```text
+trouble
+f588dd15a426ff00aab33f015f5a03d05b8e662b94f8fad7b5c3be0c91d51212
+Total: reserved=1493MB, committed=34MB
+-                 Java Heap (reserved=128MB, committed=8MB)
+-                     Class (reserved=1024MB, committed=0MB)
+-                    Thread (reserved=15MB, committed=1MB)
+-                      Code (reserved=242MB, committed=7MB)
+-                  Compiler (reserved=0MB, committed=0MB)
+-                  Internal (reserved=1MB, committed=1MB)
+-                    Symbol (reserved=1MB, committed=1MB)
+-        Shared class space (reserved=16MB, committed=13MB, readonly=0MB)
+-               Arena Chunk (reserved=1MB, committed=1MB)
+-                 Metaspace (reserved=64MB, committed=1MB)
+```
+
+The first line is the sum. Java has reserved much, but really taken only what stands behind `committed`. Which part would grow if the service started 500 threads? The line `Thread`: today, 15 threads have 15 MB reserved.
+
+**9. Clean up** when you have done the exercises: `./teardown.sh`.
 
 ## Exercises
 
@@ -546,7 +659,7 @@ The heap limit was 128 MB, a quarter of 512. Look at the lines with `Pause Full`
 5. The twelfth cleaning, a full one, because there was no room for a new object. From 498 to 471 MB, of 512 MB, in 812 milliseconds. Not healthy: little is freed, and everything stood still for nearly a second.
 6. The heap may take 768 MB. 256 MB remain for everything else. 400 stacks can take up to 400 MB in the worst case, although mostly much less is really used. It is tight. Fewer threads or a smaller percentage.
 7. All requests wait for a connection to the database. Look who holds the connections: the few threads that stand in a query or in another call, and slow queries in the database.
-8. The right to look into the process is missing (`SYS_PTRACE`), the wrong process ID, or the JVM is so stuck that it does not react. Then SIGQUIT or `jhsdb` remains.
+8. The right to look into the process is missing (`SYS_PTRACE`), the wrong process ID, another user, or the JVM is so stuck that it does not react. Then SIGQUIT or `jhsdb` remains.
 9. Memory outside of the heap: threads, direct buffers, native libraries. Native Memory Tracking helps. And check whether `OOMKilled` is true at all.
 10. A thread dump into the log or a file, for example by a `preStop` hook or by monitoring. Only the restart alone destroys the evidence.
 11. It is allowed as a first aid with a date on which it ends. Take histograms on two days, and give the growing class to the developers.
@@ -559,7 +672,7 @@ The heap limit was 128 MB, a quarter of 512. Look at the lines with `Pause Full`
 Time limit: 15 minutes. Run `./break.sh`.
 
 **What the user reports:** "Port 8096 is open, but `curl -m 5 http://localhost:8096/` gets no answer.
-The container is up. The log is empty. The CPU does nothing. I have not restarted it yet."
+The container is up. The log has only the line from the start. The CPU does nothing. I have not restarted it yet."
 
 Find out what it is doing, name the line of code, and say what the developers must change.
 
@@ -651,6 +764,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Metrics:** heap after cleaning, pause times, number of threads, busy threads of the web server, waiting requests of the pool. Spring Boot delivers all of them through Actuator.
 - **Alarm on waiting, not on CPU.** A service that stands still looks very healthy on a CPU chart.
+- **Most requests are quick, some are very slow?** Split first, then compare. A trace, or the times by address and by copy, shows **where** the time goes. Then lay the slow moments beside the other charts, in this order: pauses of the garbage collector, throttling, waiting for the pool, busy threads, slow partners.
+- **Let the film run all the time:** `-XX:StartFlightRecording=maxage=6h,maxsize=200m` always keeps the last six hours. After a fault, `jcmd 1 JFR.dump filename=/dumps/night.jfr` saves them. So you have the film of a moment for which nobody was there.
 - **Kubernetes:** `kubectl debug` with a JDK image is the second container of this page. Try it before you need it at night.
 
 ## The same idea in other languages

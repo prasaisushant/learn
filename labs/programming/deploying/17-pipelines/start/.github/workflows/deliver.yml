@@ -7,9 +7,10 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the old run. Each push to main has its own group, so nothing waits here.
 concurrency:
-  group: deliver-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: deliver-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -54,18 +55,38 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # deploy.sh starts the container on the machine where it runs.
+  # So these two jobs need an own runner on the server itself, here with the label "prices".
   test-stage:
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, prices]
     environment: test
+    concurrency: deploy-test
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - run: ./deploy.sh test "ghcr.io/${{ github.repository }}@${{ needs.build.outputs.digest }}"
 
   production:
     needs: [build, test-stage]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, prices]
     environment: production
+    concurrency: deploy-production
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - run: ./deploy.sh prod "ghcr.io/${{ github.repository }}@${{ needs.build.outputs.digest }}"

@@ -2,6 +2,7 @@ services:
   app:
     build: { context: station, target: app }
     image: station-app
+    stop_grace_period: 40s
     environment:
       BRANCH: ${BRANCH:-station}
       FPM_CHILDREN: ${FPM_CHILDREN:-8}

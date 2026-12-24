@@ -23,19 +23,36 @@ build:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-    - docker build --build-arg BASE=node:24-slim --build-arg COMMIT="$CI_COMMIT_SHA" -t "$IMAGE" --push .
+    - docker build --build-arg BASE=node:24-slim --build-arg COMMIT="$CI_COMMIT_SHA" -t "$IMAGE" --metadata-file build.json --push .
+    - |
+      DIGEST=$(grep -m 1 -o '"containerimage.digest": "[^"]*' build.json | cut -d '"' -f 4)
+    - echo "RELEASE=$CI_REGISTRY_IMAGE@$DIGEST" > release.env
+  artifacts:
+    reports:
+      dotenv: release.env
 
-deploy-test:
-  stage: test
-  environment: test
+# deploy.sh starts the container on the machine where it runs.
+# So the two deploy jobs need an own runner (kind "shell") on the server itself, with the tag "prices".
+.deploy:
+  tags: [prices]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  script: ./deploy.sh test "$IMAGE"
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+deploy-test:
+  extends: .deploy
+  stage: test
+  environment: test
+  resource_group: test
+  script: ./deploy.sh test "$RELEASE"
 
 deploy-production:
+  extends: .deploy
   stage: production
   environment: production
+  resource_group: production
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       when: manual
-  script: ./deploy.sh prod "$IMAGE"
+  script: ./deploy.sh prod "$RELEASE"

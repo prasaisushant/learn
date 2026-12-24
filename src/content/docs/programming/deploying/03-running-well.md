@@ -34,7 +34,7 @@ e1 letter 100,0 "Error message" "exit code 1, 134, 139"
 e2 bad 100,1.6 "SIGKILL" "exit code 137"
 step The program needs more and more memory. | | hi p
 step The runtime (Java, Node.js, .NET) has a limit of its own for the objects of the program. This area is called the **heap**. | p>h "more!" blue | hi h
-step If this limit is reached first, the runtime can still speak. It writes an error with a reason, and ends. | h>e1 "out of memory" orange | hi e1
+step If this limit is reached first, the runtime can still speak. It writes an error with a reason. Java and Node.js then usually end. .NET often goes on, half broken. | h>e1 "out of memory" orange | hi e1
 step If the limit of the container is reached first, the **kernel** ends the process. The program cannot write a single letter. | p>c>e2 "killed" red | hi e2
 ```
 
@@ -112,10 +112,10 @@ it with `docker ps -a` or `docker inspect`.
 | --- | --- | --- |
 | 0 | Ended normally | A job is done. For a service: it stopped on request |
 | 1 | The program reports an error | A setting is wrong, or an error that nobody handled |
-| 2 | Often a wrong option; in Go, a panic | Read the log |
+| 2 | Often a wrong option; in Go, a panic | Read the log. A panic with `nil pointer dereference` is a normal fault in the program, at the start often a missing setting |
 | 125 | Docker itself could not start the container | A wrong option of `docker run` |
 | 126 | The file is there but cannot be executed | Missing execute permission |
-| 127 | The program was not found | A typing mistake, or it is not in the image |
+| 127 | The program was not found | A typing mistake, or it is not in the image. Or the program is there, but a library is missing: then the message says `error while loading shared libraries` |
 | 134 | 128 + 6, SIGABRT: the program ended itself | Node.js with a full heap (as process 1 often 139), a failed check in C |
 | 137 | 128 + 9, SIGKILL | Out of memory, **or** not stopped in time |
 | 139 | 128 + 11, SIGSEGV | Memory error in C code or a native library |
@@ -140,7 +140,7 @@ container with 1 GiB, or, for .NET, the value of its documentation:
 
 | Runtime | Heap limit by itself | How you set it |
 | --- | --- | --- |
-| Java 25 | 256 MiB, a quarter of the limit | `-XX:MaxRAMPercentage=75` |
+| Java 25 | 256 MiB, a quarter of the limit | `-XX:MaxRAMPercentage=75`, or a fixed size: `-Xmx700m` |
 | .NET 10 | 75% of the limit | `DOTNET_GCHeapHardLimitPercent`, in hexadecimal: `4B` is 75% |
 | Node.js 24 | 560 MiB | `--max-old-space-size=700` (MB), or `--max-old-space-size-percentage=70` |
 | Go | No limit | `GOMEMLIMIT=900MiB`, a target and not a hard limit |
@@ -148,7 +148,12 @@ container with 1 GiB, or, for .NET, the value of its documentation:
 | Python, Ruby | No limit | Number of worker processes |
 
 You can pass Java options in the variable `JAVA_TOOL_OPTIONS` and Node.js options in
-`NODE_OPTIONS`, without changing the image.
+`NODE_OPTIONS`, without changing the image. To see what a container has got, ask for its
+variables and its command: `docker inspect -f '{{.Config.Env}} {{.Config.Cmd}}' NAME`.
+
+In Java, `-Xmx` is the largest size and `-Xms` the size at the start. If both are equal, the heap never has to grow while guests wait, and you see from the first minute how much memory the service needs. C and Rust are not in the table: they have no garbage collector and no heap limit, and their memory is usually low and flat.
+
+**An old Java in a new cluster.** Newer Linux systems count memory with **cgroup v2**. Java understands it only from 8u372, 11.0.16 or 17 on. An older one does not see the fence, looks at the memory of the whole server and takes a quarter of that. So the same image that ran for years dies with 137 after an update of the **servers**. The repair is a newer patch version of the same Java. As first aid, set `-Xmx` by hand.
 
 Two mistakes are common, and they are opposites:
 
@@ -207,7 +212,9 @@ In the container, the file `/sys/fs/cgroup/cpu.stat` counts it: `nr_periods` is 
 number of periods, `nr_throttled` in how many of them the container was paused, and
 `throttled_usec` the time that was lost, in microseconds.
 
-**The wrong number of workers.** Many servers start one worker for each CPU. They ask
+In Kubernetes there are two numbers for CPU. The **limit** is the fence from above. The **request** is a reservation: "keep at least this much for me". A service with a request and no limit may also use CPU time that nobody else needs.
+
+**The wrong number of workers.** A **worker** is a copy of the program, or a thread in it, that handles requests one after the other. Five workers can serve five guests at the same moment. Many servers start one worker for each CPU. They ask
 the machine and get the number of the **server**, not of the container. On a server
 with 64 CPUs and a limit of 1, a program can start 64 workers. Each takes memory, and
 all fight for the same small share.
@@ -300,7 +307,7 @@ A good liveness address only proves that the program can still answer. A restart
 repairs a stuck program. It never repairs a database.
 
 Docker alone has only one check, `HEALTHCHECK` in the Dockerfile. It marks a container
-as `unhealthy`, but Docker by itself does not restart it. Kubernetes ignores this line and has its own
+as `unhealthy`, but Docker by itself does not restart it. The check runs **inside** the container, so its tools must be there. An image without a shell and `curl` can use its own program, if it has such a command: `HEALTHCHECK CMD ["/server", "healthcheck"]`. Kubernetes ignores this line and has its own
 three **probes**.
 
 ### Logs
@@ -308,15 +315,17 @@ three **probes**.
 A container should write its log to **standard output**. Then the same tools work for
 each language: `docker logs`, `kubectl logs`, and collectors such as Loki.
 
-- **One event, one line.** A Java error has 60 lines. A collector that reads line by line makes 60 events of it. With **JSON** as the format, all stay in one.
+- **One event, one line.** A Java error has 60 lines. A collector that reads line by line makes 60 events of it. With **JSON** as the format, all stay in one. The second way is a rule in the collector, "a new event begins with a date". It breaks as soon as somebody changes the format.
 - **With a level:** `ERROR` is for things that somebody must look at. If everything is an error, nothing is.
-- **With an ID per request**, so that you can follow one guest through five services.
-- **Without secrets:** no passwords, no tokens, no card numbers.
+- **With an ID per request**, so that you can follow one guest through five services. The first service makes the ID. Each one writes it into its log and passes it on in a header, usually `traceparent`. If one service in the middle forgets to pass it on, or a queue lies between them, the chain is broken there.
+- **Without secrets:** no passwords, no tokens, no card numbers. If it has happened: first make the token invalid, because somebody may have it already. Then stop the source, delete or lock the stored logs, and check if the token was used. For the future, let the logging library mask such fields, and never put a token into an address.
 - **Without a buffer:** Python holds output back when it goes to a pipe. `PYTHONUNBUFFERED=1` helps.
 
-If an old program can only write into a file, there is a trick: a link from the file to
-the output of process 1. The official nginx image does it:
-`ln -sf /dev/stdout /var/log/nginx/access.log`.
+**An old program writes into a file.** Try these ways in this order:
+
+1. Change the settings of its logging library (Logback and log4j in Java, NLog in .NET) to "console". This is one file, which you can mount from outside. The code stays as it is.
+2. Make a link from the file to the output of process 1. The official nginx image does it: `ln -sf /dev/stdout /var/log/nginx/access.log`.
+3. Start a second container beside it, a **sidecar**, that reads the file from a common volume and prints it. This always works, but it costs memory and care.
 
 ### Time zone, language and files
 
@@ -324,6 +333,7 @@ Three small things that cost large amounts of time:
 
 - **Time zone:** containers run in UTC. Keep it, also in the logs. If a program must know the local time, set `TZ=Asia/Kathmandu`. Slim images often have no list of time zones. Then install `tzdata`.
 - **Character set:** without a `LANG` such as `C.UTF-8`, older programs write `?` instead of `é`.
+- **Numbers and dates:** is `1.234` a thousand or a little more than one? That depends on the country, and Java and .NET ask the system for it. On the old server it was Germany, in the container it is neutral or English. `java -XshowSettings:locale -version` shows what Java believes. First aid: `-Duser.language=de -Duser.country=DE` in `JAVA_TOOL_OPTIONS`. The lasting repair is in the code, which should name the country itself.
 - **Temporary files:** a program that writes to its own disk fills the container layer. Use a volume, or `/tmp` with a limit.
 
 ## Worked example
@@ -340,7 +350,7 @@ docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}} {{.HostConfig.Memory
 
 1. 137 is 128 + 9: SIGKILL. `true`: the kernel did it because of memory. The limit is 536870912 bytes, which is 512 MiB.
 2. Is there a message of the runtime in the log? No. So the heap was not full. **The fence came first.**
-3. Which runtime, which heap limit? It is Java, with `-Xmx512m`. The heap alone may be as large as the whole container.
+3. Which runtime, which heap limit? `docker inspect -f '{{.Config.Env}} {{.Config.Cmd}}' shop` shows Java with `-Xmx512m`, a heap of up to 512 MB. The heap alone may be as large as the whole container.
 4. So there was no room for everything else: threads, compiled code, buffers.
 5. Repair: `-XX:MaxRAMPercentage=70` instead of `-Xmx512m`. Now a heap that is too full makes a readable error, and the heap grows with the limit if somebody raises it.
 6. Then look at the highest use for a few days, and decide if 512 MiB is enough.
@@ -430,6 +440,8 @@ docker run --rm -m 1g --cpus 1 eclipse-temurin:25-jre java -XX:+PrintFlagsFinal 
      bool UseSerialGC                              = true                                      {product} {ergonomic}
 ```
 
+The columns are: the kind of value (`size_t` is a size in bytes, `bool` is yes or no), the name, the value, the group of the option, and **where the value comes from**. The last one is the interesting one: `ergonomic` means that Java chose the value by itself after a look at the machine, `default` is the built-in value, and `command line` or `environment` means that somebody set it.
+
 268435456 bytes are 256 MiB. `UseSerialGC = true`: with one CPU, Java chose the simple collector. `-XX:+PrintFlagsFinal` lists all settings of the JVM with their final values.
 
 **4. Throttling.** This container calculates without a pause and may use half a CPU:
@@ -438,16 +450,27 @@ docker run --rm -m 1g --cpus 1 eclipse-temurin:25-jre java -XX:+PrintFlagsFinal 
 docker run -d --name busy --cpus 0.5 till node -e 'while (true) {}'
 sleep 3
 docker stats --no-stream --format '{{.Name}} {{.CPUPerc}}' busy
-docker rm -f busy
 ```
 
 ```text
 0215c5ed59193f5c99de45ac19edd8feb7e9739cefb4f7421db28723501aa667
 busy 49.97%
-busy
 ```
 
-It wants 100% and gets about 50. `--no-stream` prints one measurement and ends.
+It wants 100% and gets about 50. `--no-stream` prints one measurement and ends. Now the pauses themselves:
+
+```bash norun
+docker exec busy grep -E 'nr_periods|nr_throttled|throttled_usec' /sys/fs/cgroup/cpu.stat
+docker rm -f busy
+```
+
+```text title="Example"
+nr_periods 53
+nr_throttled 52
+throttled_usec 2658826
+```
+
+53 periods of 100 ms have passed, so about 5 seconds. In 52 of them, the container was paused. Together, it stood still for 2.7 seconds, about half of the time. (Our test machine still has the old cgroup v1, where the file is `cpu/cpu.stat` and counts in nanoseconds. We converted the last number.)
 
 **5. A payment gets lost.** We start the service with `npm start`, pay, and stop the container after one second. `-w` lets `curl` print the HTTP status code at the end, and `&` sends it to the background:
 
@@ -565,22 +588,29 @@ docker start broken; sleep 2; docker stop broken & sleep 8; curl -s -w 'status %
 The first line makes it busy. The second line stops it, and eight seconds later, somebody pays.
 The answer is `status 000`, and the last line of the log is `payment started`.
 
+A puzzle for on the way: after the first line, `docker ps -a` shows `Exited (0)`. Zero, not 137. Why?
+
 There are two faults. The image and the start command are yours to change.
 
 <details>
 <summary>Solution</summary>
 
-1. `docker inspect -f '{{.State.OOMKilled}} {{.HostConfig.Memory}} {{.Config.Env}}' broken` shows `true`, a limit of 134217728 bytes (128 MiB), and `NODE_OPTIONS=--max-old-space-size=2048`. The heap may be 16 times as large as the container, so the runtime never complains, and the kernel kills. Set the heap to about 70% of the limit: `--max-old-space-size=90`, or remove this option. If the service really needs more, raise the limit too.
-2. `docker inspect -f '{{.Config.Cmd}}' broken` shows `/app/start.sh`. `docker exec broken cat /app/start.sh` shows the line `node till.js` without `exec`. The shell is process 1 and does not pass SIGTERM on. So the service knows nothing of the stop, goes on accepting guests, and after ten seconds SIGKILL ends it in the middle of a payment. Write `exec node till.js`, or start Node.js directly. The developer was right: the handler was there, but it never got the signal.
+1. `docker inspect -f '{{.State.OOMKilled}} {{.HostConfig.Memory}} {{.Config.Env}}' broken` shows `true`, a limit of 134217728 bytes (128 MiB), and `NODE_OPTIONS=--max-old-space-size=2048`. The heap may be 16 times as large as the container, so the runtime never complains, and the kernel kills. Set the heap to about 70% of the limit. A busy desk needs about 210 MB of heap here, so the limit must grow too: `-m 512m` and `--max-old-space-size=350`.
+2. `docker inspect -f '{{.Config.Cmd}}' broken` shows `/app/start.sh`. Start the container again with `docker start broken`. Then `docker exec broken cat /app/start.sh` shows the line `node till.js` without `exec`. The shell is process 1 and does not pass SIGTERM on. So the service knows nothing of the stop, goes on accepting guests, and after ten seconds SIGKILL ends it in the middle of a payment. Write `exec node till.js`, or start Node.js directly. The developer was right: the handler was there, but it never got the signal.
+3. **The puzzle:** the kernel killed only `node`, the child of the shell. The shell wrote `Killed` and went on with its next line, `echo "ended"`. That worked, so the script ended with 0. The shell has hidden the 137 of its child. Only `OOMKilled` told the truth. One more reason for `exec`: with it, your monitoring sees the real exit code.
 
 One way to repair both without a new image:
 
 ```bash norun
 docker rm -f broken
-docker run -d --name broken -p 8088:8080 -m 256m -e GRACEFUL=yes -e NODE_OPTIONS=--max-old-space-size=180 till:broken node till.js
+docker run -d --name broken -p 8088:8080 -m 512m -e GRACEFUL=yes -e NODE_OPTIONS=--max-old-space-size=350 till:broken node till.js
 ```
 
-Test it again. Now it stops at once, and a guest who comes too late gets no connection, so no payment is started that nobody finishes.
+Test it again with the same two commands:
+
+- The first line now prints four answers, and the container goes on running.
+- The second line still prints `status 000`. This is right, because the guest came after closing time. But look at the log: it ends with `all done`, and there is no new `payment started`. Nobody paid for nothing.
+- `docker inspect -f '{{.State.ExitCode}}' broken` prints 0, and this time it is a real zero.
 
 </details>
 

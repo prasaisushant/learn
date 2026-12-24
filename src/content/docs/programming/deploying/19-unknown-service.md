@@ -98,7 +98,7 @@ flowchart TB
 
 1. **What do the users see?** In their words. All users or some? Always or sometimes? **Since when?**
 2. **What has changed at this time?** New version, settings, certificate, more guests, a neighbour. Most faults have a change as the reason.
-3. **Can I see it myself?** One command that shows the fault, for example `curl -w`. Without it, you never know if you are finished.
+3. **Can I see it myself?** One command that shows the fault, for example `curl -w`. Without it, you never know if you are finished. For "it works on my computer", one test halves all possible reasons: start **the same image** with the same settings on your computer. If it fails there too, the image is the reason. If not, the surroundings are: variables, rights, network, limits.
 4. **Which class?** Calculates, waits, gone, or works.
 5. **One guess, one test.** Write down what you expect **before** you look. If it is not so, the guess was wrong, and this is progress.
 6. **The smallest repair.** First help the guests, then search for the deeper reason. Restarting is allowed, but **save the traces first**: log, `ps`, `ss`, a dump. After the restart, they are gone.
@@ -182,7 +182,8 @@ strace ./program
 | `-T` | At the end of each line, how long the call took, in `<seconds>` |
 | `-f` | Also child processes and threads. Nearly always needed, except for very simple programs |
 | `-e trace=network,openat` | Only these calls |
-| `-c` | Do not print each call, but a table with the sums. End with Ctrl+C |
+| `-c` | Do not print each call, but a table with the sums. End with Ctrl+C. It counts only the CPU time in the kernel |
+| `-c -w` | The same table, but with the real time, **including the waiting** |
 | `-o FILE` | Write into a file |
 | No `-p` | Start the program under observation. For programs that end at once |
 
@@ -240,6 +241,8 @@ In Kubernetes, it is one command:
 kubectl debug -it POD --image=nicolaka/netshoot:v0.15 --target=CONTAINER --profile=general
 ```
 
+`--target` names the container whose processes you want to see. `--profile` decides about the rights of the tool box: `general` is enough for `strace`, `sysadmin` is nearly everything, and many clusters forbid it.
+
 And from the outside, without any tools: `docker cp NAME:/path .` copies files out of a container, also out of one that has stopped.
 
 ### When it calculates
@@ -258,6 +261,8 @@ If the CPU is high, `strace` shows little, because the program does not ask anyb
 | C, C++, Rust | `perf top`, `gdb -p`, see [C and C++](/programming/deploying/15-c-and-cpp/) |
 
 All of them answer the same question: **where is it, again and again, when I look?** Take three pictures with five seconds between them. What stands in all three is your suspect.
+
+**And if the memory grows?** Then the question is: who has asked for it? Java, .NET and Node.js can write a picture of the heap. Python has `tracemalloc`. For machine code, there is **heaptrack**, or the profiler in **jemalloc**. Rust frees memory by itself, but it can grow too: a list or a queue that nobody shortens is no fault in the language.
 
 ### Faults that look like something else
 
@@ -326,7 +331,7 @@ PID                 STAT                TIME                COMMAND
 CPU 0.00%, memory 1.02MiB / 15.71GiB
 ```
 
-State `S`, no CPU, less than one megabyte. It does not calculate. **It waits.** For whom?
+State `S`, no CPU, about one megabyte of memory. It does not calculate. **It waits.** For whom?
 
 **3. The box of tools.** `tools.sh` contains the long `docker run` line from above. Everything after it runs beside the unknown program:
 
@@ -358,6 +363,8 @@ stamps=172.30.77.10
 data=/data/tickets.log
 ```
 
+In `fd` you see everything that is open. `0`, `1` and `2` are input, output and errors, and the two pipes lead to the log of Docker. The socket at `3` is the open door. `r` and `w` in front say whether it is open for reading or writing. A gap in the numbers only means that something was closed.
+
 Now you know a lot: machine code, everything in one file, one thread, probably C. It has settings in `/etc/theatre.conf`, writes into `/data/tickets.log`, and there is an address in it: `172.30.77.10`, named `stamps`.
 
 **4. Who listens, and who is knocking?** We send four guests at the same time, and look after one second:
@@ -380,7 +387,7 @@ LISTEN   0      4096      127.0.0.11:36147      0.0.0.0:*
 SYN-SENT 0      1        172.30.77.2:45058 172.30.77.10:9000
 ```
 
-Two clues in one picture. `SYN-SENT` to `172.30.77.10:9000`: our program knocks there, and nobody opens. And `Recv-Q 3` at port 7000: three guests are standing in the queue, because the program can only serve one at a time.
+Two clues in one picture. `SYN-SENT` to `172.30.77.10:9000`: our program knocks there, and nobody opens. And `Recv-Q 3` at port 7000: three guests are standing in the queue, because the program can only serve one at a time. (`127.0.0.11` is no clue. It is the small DNS server that Docker puts into each container of an own network.)
 
 **5. The proof.** We listen at the reception, and send one guest after two seconds:
 
@@ -466,7 +473,17 @@ Max open files            64                   64                   files
 
 `EMFILE`: too many open files. The limit is 64, and 59 of the open things are **the same file**. The program opens it for each ticket and never closes it. This is a real fault in the program, a *leak*.
 
-**9. A repair without the source.** You cannot correct it. But you can buy time. What do you need? About 300 tickets in one evening:
+**9. A repair without the source.** You cannot correct it. But you can buy time. The limit comes from outside, so you can raise it. Our `run.sh` has the option for it, and takes the number from the variable `FILES`:
+
+```bash
+grep -o 'ulimit nofile=[^ ]*' run.sh
+```
+
+```text
+ulimit nofile="${FILES:-64}:${FILES:-64}"
+```
+
+(`${FILES:-64}` means: the value of `FILES`, or 64 if there is none.) So `FILES=4096` becomes `docker run --ulimit nofile=4096:4096`. The first number is the soft limit, the second one the hard limit, the same two that you have just seen in `/proc/1/limits`. For a service of systemd, the line is `LimitNOFILE=4096`. What do you need? About 300 tickets in one evening:
 
 ```bash
 FILES=4096 ./run.sh
@@ -496,7 +513,7 @@ Good for 4,000 tickets. With a restart each night, that is enough for a long tim
 
 4. In the lab, look at `/data/tickets.log` with `./tools.sh`. Which tickets have the stamp number 0, and why?
 5. Write the strace command for a Java program with the number 1: only network calls, with times, for ten seconds.
-6. Use `strace -c` for five seconds in the lab, while a loop is ordering tickets. Which call needs most of the time?
+6. Use `strace -c -w` for five seconds in the lab, while a loop is ordering tickets. Which call needs most of the time?
 
 **Troubleshoot**
 

@@ -134,6 +134,11 @@ A command in `scripts` finds programs in `node_modules/.bin`. So `tsc` works the
 
 **`import` and `require`:** two ways to load a library, called **ESM** and **CommonJS**. If you see `require is not defined in ES module scope` or `Cannot use import statement outside a module`, a file is read in the wrong way. Look at `type`, and at the endings `.mjs` (always modern) and `.cjs` (always old).
 
+Two more messages belong here:
+
+- **`ERR_REQUIRE_ESM`:** a new library exists only in the modern form, and an old Node.js cannot load it with `require`. Versions from 22.12 on can. So the best answer is a supported Node.js. For a short time, the last older version of the library helps too.
+- **`ERR_MODULE_NOT_FOUND` for a file of your own project, which is there:** in the modern form, Node.js wants the full name with the ending, `./utils/money.js` and not `./utils/money`. Some developer tools guess the ending, so it worked on the laptop. The developers must write it. With `"module": "nodenext"` in `tsconfig.json`, the compiler reminds them.
+
 ### Version numbers and the lock file
 
 A version has three numbers, `MAJOR.MINOR.PATCH`. The sign before it is a permission:
@@ -156,7 +161,9 @@ So `^5.0.0` in `package.json` is not a version. It is a **wish**. What was reall
 | `npm ci` | Installs **exactly** the lock file. Deletes `node_modules` first. Stops if the two files do not fit | In pipelines and images |
 | `npm ci --omit=dev` | The same, without `devDependencies` | For the final image |
 
-`ci` stands for *clean install*. **`NODE_ENV=production` has the effect of `--omit=dev`.** If it is set too early, the build tools are missing: `tsc: not found`.
+`ci` stands for *clean install*. **`NODE_ENV=production` has the effect of `--omit=dev`.** If it is set too early, the build tools are missing: `tsc: not found`. At run time, the variable is important: Express then keeps its page templates in memory and shows no source code in error pages, and many libraries choose their fast version. Node.js never sets it by itself. You write it in the Dockerfile.
+
+**`ERESOLVE unable to resolve dependency tree`:** some packages want a certain **neighbour**. A calendar says, for example: "I need React 18 beside me". This is a **peer dependency**. If your project has React 19, npm stops. The good way is a newer calendar, or another one. `--legacy-peer-deps` ignores the wish. It is only a loan: test well, and pay it back soon.
 
 Useful questions:
 
@@ -167,7 +174,7 @@ Useful questions:
 
 ### Three package managers
 
-The lock file tells you which one the project uses. **Never mix them.**
+The lock file tells you which one the project uses. **Never mix them.** If you find two lock files, find out which one is real: look at `packageManager` in `package.json`, at the pipeline, the Dockerfile and the newest commits. Then **delete the other one**. Two lists always drift apart.
 
 | | npm | pnpm | Yarn |
 | --- | --- | --- | --- |
@@ -180,7 +187,17 @@ The lock file tells you which one the project uses. **Never mix them.**
 
 `"packageManager": "pnpm@12.30.1"` in `package.json` fixes the version. The tool **Corepack** reads this line and gets the right one: `corepack enable`. It is a part of Node.js 24, but **not of 26**. There, install it first with `npm install -g corepack`.
 
+**After a change to pnpm, `Cannot find module`:** npm puts all packages side by side into one folder. So the code can use a package that only came along with another one, and nobody notices. pnpm shows each project only what it has asked for. The fault was always there, and pnpm makes it visible. Add the missing package to `package.json`.
+
 **Workspaces** (*monorepo*): one repository with several projects and one lock file at the top. An image for one of them must be built from the **top folder**, or the lock file is missing: `docker build -f apps/orders/Dockerfile .`
+
+But a normal install at the top brings the packages of **all** projects. And if you copy only `apps/orders`, the links of pnpm lead to nowhere. pnpm can collect one project with everything it needs into a folder with real files. Do this in the build stage, and copy only `/out` into the last one:
+
+```bash norun
+pnpm --filter orders deploy --prod /out
+```
+
+`--filter` chooses the project, `deploy` collects it, and `--prod` leaves out the tools.
 
 ### Install scripts
 
@@ -216,6 +233,8 @@ npm install-scripts ls
 npm install-scripts approve better-sqlite3
 ```
 
+The permission counts for **exactly this version**: `better-sqlite3@12.11.1`. After the next update, the script of the new version is blocked again, and the build is green again. We tested it. This is why `--strict-allow-scripts` belongs into the pipeline: it says at once `1 package(s) have install scripts not covered`. (`--no-allow-scripts-pin` allows all versions of a package. This is comfortable, but it also lets a stolen version in.)
+
 **A waiting time** is the second protection. Most false versions are found in a few hours. `min-release-age=7` in `.npmrc` ignores versions that are younger than seven days (npm 11.10 and newer). pnpm waits one day by default.
 
 ### Native modules
@@ -229,6 +248,9 @@ Some packages contain not only JavaScript but also a part in C++ or Rust: databa
 | `Error loading shared library ld-linux-x86-64.so.2` | Made for Debian (glibc), runs on Alpine (musl) |
 | `compiled against a different Node.js version` | Made for another version of Node.js |
 | `gyp ERR! find Python` | There is no finished part, so it wants to compile. The slim image has no compiler |
+| `Could not load the "sharp" module using the linux-x64 runtime` | The part for this system is missing, see below |
+
+**Parts without a script.** `sharp` (pictures) and `esbuild` bring one small package for **each system**, marked as *optional*. npm takes the one that fits. If the lock file was made on a Mac in a wrong way, or if optional packages are left out, the one for Linux is missing, and npm says nothing. The program fails when it loads it. Repair: delete `node_modules` and the lock file, install again, and commit the new one. Or ask for it directly: `npm install --os=linux --cpu=x64 sharp`. A test that starts the finished image once finds this fault before your users do.
 
 The answer is always the same: install **in the image where it will run**, or in one with the same base. For the last error, use `node:24` for the build stage. It has Python and a compiler.
 
@@ -241,7 +263,7 @@ There are two ways to run it:
 | Way | How | Good to know |
 | --- | --- | --- |
 | Translate before | `tsc` writes `dist/*.js`, and `node dist/server.js` runs | The usual way. The settings are in `tsconfig.json`, and `outDir` is the target folder |
-| Direct | `node src/server.ts` | Node.js 24 takes the notes away by itself. It **does not check** them, and it refuses a few parts of the language, such as `enum` |
+| Direct | `node src/server.ts` | Node.js 24 takes the notes away by itself. It **does not check** them (for this, let the pipeline run `npx tsc --noEmit`: check, but write no files), and it refuses a few parts of the language, such as `enum` |
 
 Since version 7, the TypeScript compiler is a native program, and about ten times faster than before. `ts-node` and `tsx` are older helpers for the direct way.
 
@@ -293,6 +315,8 @@ CMD ["node", "dist/server.js"]
 ```
 
 `package.json` goes along because of `"type": "module"`. Without it, Node.js would read the files in the old way.
+
+You will also meet two other ways to a small image. Some teams have no stage `libraries`. They write `RUN npm prune --omit=dev` after the build, which removes the tools from `node_modules`, and copy the rest. Others **bundle** the whole server into one file, so that `node_modules` is not needed at all.
 
 ## Demo lab
 
@@ -358,7 +382,20 @@ npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install
 104
 ```
 
-The program has six lines of dependencies, and more than a hundred packages arrive. One of them brings a script. npm 11 runs it and warns.
+The program has six lines of dependencies, and more than a hundred packages arrive. (`ls` shows fewer than 114, because packages such as `@types/node` and `@types/express` share one folder, and some lie inside of others.) One of them brings a script. npm 11 runs it and warns.
+
+Would you allow this script? Read the part in brackets:
+
+```boxes
+title install: prebuild-install || node-gyp rebuild --release
+row part
+seg install: | the moment: during the installation | gray
+seg prebuild-install | fetch a finished part from the internet | green
+seg or else | two bars mean: only if this fails | orange
+seg node-gyp rebuild | compile it here. Needs Python and a compiler | red
+```
+
+This is a normal, honest script of a native module. A script that starts `curl` or a strange file `setup.js` would be a reason to look closer.
 
 **3. Who brought this package?**
 
@@ -378,6 +415,8 @@ Package                Current   Wanted   Latest  Location                      
 @types/node            24.19.5  24.19.5  26.6.12  node_modules/@types/node            app
 better-sqlite3         12.11.1  12.11.1   13.2.0  node_modules/better-sqlite3         app
 ```
+
+In the table, `Current` is what is installed now, `Wanted` is the newest that fits the wish, and `Latest` the newest at all. `Location` is the folder. `Depended by` says who wants it. Here it is `app`, the name of the folder in the container.
 
 `^12.0.0` allows 12.11.1 but not 13. A new main version is a decision for a person.
 

@@ -38,6 +38,19 @@ The whole course on one page, for looking up. The reasons are in the lessons.
 | Ruby on Rails | `bundle install`, `bin/rails assets:precompile` | Source with gems | `bin/rails server` or `puma` | `ruby:4.0-slim` |
 | C, C++ | `cmake -B build && cmake --build build` | A program | The program | Same system as the build |
 
+## Usual ports
+
+| Port | Who |
+| --- | --- |
+| 8080 | Spring Boot, Tomcat, .NET (since version 8) |
+| 3000 | Next.js, Rails, many Node.js programs |
+| 9000 | PHP-FPM. It speaks FastCGI and not HTTP, so `curl` gets no answer |
+| 8000 | Python (Django, Gunicorn, Uvicorn) |
+| 4000 | Phoenix (Elixir) |
+| 80 | nginx |
+
+Only the usual ones. The variable `PORT` or the settings can change them. `ss -tlnp` shows the truth.
+
 ## Memory in a container
 
 | Language | Setting |
@@ -47,7 +60,7 @@ The whole course on one page, for looking up. The reasons are in the lessons.
 | Node.js | `NODE_OPTIONS=--max-old-space-size=MB` |
 | PHP | `memory_limit` for each request, `pm.max_children` for the number |
 | Ruby | Number of workers × memory of one |
-| Go | `GOMEMLIMIT=450MiB` |
+| Go | `GOMEMLIMIT` at about 90% of the limit, for example `450MiB` for 500 MiB |
 
 ## Settings that every framework needs in production
 
@@ -79,11 +92,11 @@ Always once, before the update, and so that the old version can live with it: [e
 | --- | --- | --- |
 | 0 | Normal end. For a service, a fault too | Who asked it to stop? |
 | 1 | Error of the program | The log |
-| 126 | Found, but cannot be run | `chmod +x`, line endings |
-| 127 | Command or library not found | `ldd`, `$PATH` |
-| 134 | The program has ended itself (`abort`) | Node.js: heap limit |
+| 126 | Found, but cannot be run | `chmod +x` |
+| 127 | Command or library not found | `ldd`, `$PATH`, Windows line endings in a script |
+| 134 | The program has ended itself (`abort`) | Node.js: heap limit. .NET: exception that nobody caught |
 | 137 | SIGKILL | Memory limit, or stopped too slowly |
-| 139 | Segmentation fault | Core dump |
+| 139 | Segmentation fault. **Also** Node.js and .NET as process 1, where you would expect 134 | Read the log first, then a core dump |
 | 143 | SIGTERM | Somebody asked it to stop |
 
 ## Errors from A to Z

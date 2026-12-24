@@ -115,6 +115,8 @@ step Last, the arguments of the command. | c>d "covered by" blue | hi d
 - `:` in the program becomes `__` in a variable. `Logging:LogLevel:Default` becomes `Logging__LogLevel__Default`.
 - Lists have numbers: `Servers__0`, `Servers__1`.
 - The database is usually in `ConnectionStrings__NAME`. This contains a password, so it is a secret.
+- The program **watches** these files and reads them again when they change. For this it needs an `inotify` instance of the kernel, and Linux gives each user only 128. All pods on a server with the same user number share them. The message is `The configured user limit (128) on the number of inotify instances has been reached`. In containers the files never change, so switch it off: `DOTNET_hostBuilder__reloadConfigOnChange=false`.
+- **After an update of the SQL Server library**, the program may suddenly refuse the certificate of the database. Newer versions encrypt by default, and they check who is at the other end. The right repair is a certificate that the image trusts. `TrustServerCertificate=true` in the connection string switches the check off. This is a risk, so use it for hours, not for years.
 - Secrets as files, for example from Kubernetes: the program must read the folder (`AddKeyPerFile`). Ask the developers.
 
 Useful variables without a section:
@@ -139,6 +141,8 @@ Two sides must work together:
 
 Two limits often surprise: nginx refuses uploads over **1 MB** (error 413, `client_max_body_size`), Kestrel refuses them over about **28.6 MB**. For a large upload, both must be raised.
 
+**gRPC** is a way for services to call each other, and it needs **HTTP/2**. On a port without HTTPS, Kestrel speaks only the old HTTP/1.1, unless the settings say `Http2` for this port: `Kestrel__Endpoints__Grpc__Url=http://0.0.0.0:8081` and `Kestrel__Endpoints__Grpc__Protocols=Http2`. The proxy must also know it. In nginx, it is `grpc_pass` instead of `proxy_pass`. In an Ingress of Kubernetes, it is usually an annotation such as `backend-protocol: "GRPC"`.
+
 ### Several copies
 
 | What is only in one copy? | Solution |
@@ -148,6 +152,20 @@ Two limits often surprise: nginx refuses uploads over **1 MB** (error 413, `clie
 | Cache in memory | Usually harmless, but copies can show different values for a short time |
 | Open connections (SignalR, Blazor Server) | Redis as a common channel, and "sticky sessions": the proxy always sends a user to the same copy |
 | Timers inside of the program | They run once **in each copy**. Two copies send two bills |
+
+**How do you give the copies a common key folder?** There is **no** ready-made variable for it in ASP.NET Core. There are two ways:
+
+1. **The developers** write two lines: `PersistKeysToFileSystem` (or the version for Redis or a database) and `SetApplicationName`. They choose the name of the setting. In our lab it is `Keys__Folder`. In another program, this variable does nothing at all.
+2. **You alone, without a change in the program:** the log says where the keys are, by default `/home/app/.aspnet/DataProtection-Keys`. Put a **shared volume** on exactly this folder. The user of the program must own it:
+
+```bash norun
+docker volume create shop-keys
+docker run --rm -v shop-keys:/keys --user 0 --entrypoint chown IMAGE 1654 /keys
+docker run -d --name shop1 -v shop-keys:/home/app/.aspnet/DataProtection-Keys IMAGE
+docker run -d --name shop2 -v shop-keys:/home/app/.aspnet/DataProtection-Keys IMAGE
+```
+
+The second line gives the empty volume to user 1654. We tested it: a login at the first copy also counts at the second one. In Kubernetes, the volume must be one that several pods can use at the same time.
 
 The keys belong into a safe place: with them, somebody can make a cookie for any user. The warning `No XML encryptor configured` says that the key is a readable file.
 
@@ -167,7 +185,7 @@ seg threads, code, libraries | 50 MB | orange
 If the heap is full and nothing can be thrown away, there is an `OutOfMemoryException`. And now the trap:
 
 :::caution
-**The program does not end.** Only this one request fails with error 500, and the process goes on. The next small request may work. A live check answers "Healthy".
+**The program does not end**, other than Java with `ExitOnOutOfMemoryError` or Node.js. Only this one request fails with error 500, and the process goes on. The next small request may work. A live check answers "Healthy".
 Nobody restarts it, and in the log there are hundreds of errors. So watch the number of 500 errors and the memory, not only the restarts.
 :::
 
@@ -204,6 +222,12 @@ This is called **thread pool starvation**. The signs: **slow under load, low CPU
 
 You prove it with `dotnet-stack`: many threads stand in the same place, with `Task.Wait`, `Task.InternalWait` or `ManualResetEventSlim.Wait`. The line below them that belongs to your program is the guilty one. The repair is in the code: `await` everywhere.
 
+### Two faults of programs that run for long
+
+**No free connections: `Cannot assign requested address`.** A program calls another service and makes a `new HttpClient()` each time. Each one opens a new connection, and Linux keeps a closed connection for a while (`TIME-WAIT`). After some thousand calls, no port is left. In the container, `ss -s` shows the number. The repair in the code is **one** shared `HttpClient`, or `IHttpClientFactory`. One that lives for ever has the opposite fault: it never asks DNS again. `PooledConnectionLifetime` sets how long a connection may live.
+
+**One bad message stops the worker.** By default, an error that nobody catches in a background service ends the whole program. It starts again, takes the same message, and ends again. Such a message is called a **poison message**. The repair: catch the error for each message, try it three times, then put it into a separate queue, the **dead-letter queue**, and raise an alarm. There is a setting that ignores such errors. Do not use it: then the process is alive, but its loop has ended and does nothing.
+
 ### Health checks
 
 ```csharp
@@ -219,11 +243,36 @@ app.MapHealthChecks("/health/ready");
 | --- | --- |
 | `dotnet-counters monitor -p 1` | How are memory, requests and threads just now? |
 | `dotnet-stack report -p 1` | What is each thread doing just now? |
-| `dotnet-gcdump collect -p 1` | Which objects fill the heap? |
+| `dotnet-gcdump collect -p 1` | Which objects fill the heap? `collect` writes a file for the developers, `report` prints a list at once |
 | `dotnet-dump collect -p 1` | A picture of the whole memory, for the developers |
 | `dotnet-trace collect -p 1` | Where does the time go? |
 
 `-p 1` is the process number, inside a container nearly always 1. The tools are not in the images. They talk to the program through a socket file in `/tmp`. So a second container with the tools needs three things: the same process space, the same `/tmp`, and the same user. In Kubernetes, this is a debug container with a shared volume.
+
+First, an image with the tools. The SDK image can install them:
+
+```dockerfile title="tools.Dockerfile"
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+RUN for tool in counters dump gcdump stack trace; do dotnet tool install --tool-path /tools dotnet-$tool || exit 1; done
+ENV PATH="$PATH:/tools"
+```
+
+Then start it beside the sick program:
+
+```bash norun
+docker run --rm --pid container:desk -v desk-tmp:/tmp --user 1654 -e HOME=/tmp/home dotnet-tools dotnet-stack report -p 1
+```
+
+| Part | Meaning |
+| --- | --- |
+| `--pid container:desk` | See the processes of the container `desk` |
+| `-v desk-tmp:/tmp` | The same `/tmp`, with the socket file |
+| `--user 1654` | The same user as the program |
+| `-e HOME=/tmp/home` | A folder in which the tool may write |
+
+**The volume for `/tmp` must be there before the trouble.** You cannot add it to a running container. So start each service with it from the first day.
+
+**While a dump is written, the program stands still**, for seconds, with much memory for longer. A strict live check can kill it in this moment. And the file of `dotnet-dump` is about as large as the memory of the process, so look at the free space first.
 
 A dump contains everything in memory, **passwords and customer data too**. Treat it like a copy of the database.
 
@@ -233,7 +282,7 @@ To get a dump at a crash, set `DOTNET_DbgEnableMiniDump=1` and `DOTNET_DbgMiniDu
 
 **Stop:** .NET understands SIGTERM without extra work. It takes no new requests and gives the running ones up to 30 seconds. Docker waits only 10 seconds and Kubernetes 30, so give a little more than the program needs.
 
-**Database changes** (*migrations* of Entity Framework Core): there are three ways.
+**Database changes** (*migrations* of Entity Framework Core): the tool compares the classes of the program with the last state, and writes each change as a numbered piece of code. The table `__EFMigrationsHistory` in the database notes which ones have been done. There are three ways to run them.
 
 | Way | Good or bad |
 | --- | --- |
@@ -253,6 +302,30 @@ On **Windows**, IIS takes the requests and starts the program through a module, 
 | 502.5 | The process could not be started |
 
 The reason is in the Windows Event Log, or in a file, if you set `stdoutLogEnabled="true"` in `web.config` for a short time.
+
+**How IIS runs a program.** An **application pool** is a fenced area with its own process, `w3wp.exe`, its own user and its own settings. Give each application its own pool. Then a crash or a restart of one does not touch the other. There are two models:
+
+- **In-process** (the normal one): the program runs **inside** of `w3wp.exe`. This is faster.
+- **Out-of-process:** the program is a process `dotnet` of its own with Kestrel, and IIS passes the requests on to it, like nginx.
+
+**The trap for night jobs:** IIS ends a pool after **20 minutes without a visitor**, and restarts it regularly. A timer inside of the program dies with it, and the first visitor in the morning waits long. Set the idle time-out to 0, the start mode to `AlwaysRunning`, and switch on preload. Better: move the job into a Windows Service or a planned task.
+
+**How to update a program on IIS.** If you copy the new files over the old ones, Windows says `The process cannot access the file 'shop.dll' because it is being used by another process`. On Linux you may replace a file that is in use. Windows locks it. So the program must let go first:
+
+```scene
+title An update on IIS in three steps
+y person 0,1 "You"
+f folder 50,1 "Folder of the site" "shop.dll"
+p gear 100,0 "The program" "in w3wp.exe"
+v laptop 100,2 "Visitor"
+step The program runs, and Windows has locked `shop.dll`. A copy fails. | y>f "copy" red | hi p
+step You put a file with the name `app_offline.htm` into the folder. IIS sees it, ends the program, and lets go of the files. | y>f "app_offline.htm" orange | hi f
+step Visitors now see the text of this file, for example "Back in a minute". | f>v "please wait" orange | hi v
+step You copy the new files, and nothing is locked. | y>f "copy" green | hi f
+step You delete `app_offline.htm`. The next visitor starts the new version. | f>p "start" green | hi p
+```
+
+Stopping the application pool, copying and starting it again does the same. Without any break: copy the new version into a **new folder** beside the old one, and then change the path of the site to it. This has a second gain: the way back is only another change of the path.
 
 On **Linux without containers**, it is a normal systemd service with `ExecStart=/usr/bin/dotnet /srv/desk/desk.dll`, `WorkingDirectory=/srv/desk`, `User=desk` and `Environment=Desk__Name=harbour`. The working directory matters: `appsettings.json` is searched there.
 
@@ -328,7 +401,24 @@ warn: Microsoft.AspNetCore.DataProtection.KeyManagement.XmlKeyManager[35]
 
 It was there from the beginning: `Storing keys in a directory ... that may not be persisted outside of the container`. A warning that nobody reads, until there are two copies.
 
-**3. Give both copies the same key folder, and tell them to believe nginx.** `compose.yaml` puts the two variables into the settings of the containers:
+**3. Give both copies the same key folder, and tell them to believe nginx.** This is the part of `compose.yaml` for the first copy:
+
+```yaml title="compose.yaml (a part)"
+  desk1:
+    image: desk
+    hostname: desk1
+    environment: &settings
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: ${FORWARDED:-false}
+      Keys__Folder: ${KEYS:-}
+    volumes: &folders
+      - keys:/keys
+```
+
+- `FORWARDED` and `KEYS` are only two short names of **our file**. They are no settings of .NET. What arrives in the container is written on the left: `ASPNETCORE_FORWARDEDHEADERS_ENABLED` and `Keys__Folder`.
+- `${FORWARDED:-false}` means: take the variable `FORWARDED` from the shell, and if there is none, take `false`. `${KEYS:-}` takes an empty text.
+- The volume `keys` is the common folder. `&settings` and `&folders` give these parts a name, so that `desk2` can use the same ones without writing them again.
+
+Now we start with both variables:
 
 ```bash
 KEYS=/keys FORWARDED=true docker compose up -d 2> /dev/null
@@ -347,6 +437,8 @@ desk2: hello lena
 desk1: hello lena
 desk2: scheme https, client 172.18.0.1
 ```
+
+Now the scheme is `https`. And `172.18.0.1`? Before, we saw `172.18.0.4`, the address of nginx. The `.1` is your own computer, as the Docker network sees it. So this is really the visitor.
 
 `restart proxy` is needed, because the new copies may have new addresses, and nginx asks for the addresses only at its start.
 
@@ -414,7 +506,9 @@ grep -v Warning heap.txt | head -6 | cut -c1-110
       1,048,600       145  System.Byte[] (Bytes > 1M)  [System.Private.CoreLib.dll]
 ```
 
-The second column is the number: more than a hundred byte lists of 1 MB each. With real programs, the names of your own classes stand here, and this is what the developers need.
+Read the last line in this order: `Count`, 145 pieces, and `Object Bytes`, the size of **one** piece, 1 MB. Together, this is nearly the whole heap of 153 MB. The name in brackets at the end is only the file from which the class comes.
+
+So: more than a hundred byte lists of 1 MB each. With real programs, the names of your own classes stand here, and this is what the developers need.
 
 **7. Block all workers.** `/print` waits 5 seconds in the wrong way. First, the program with one user, then with 100 at once:
 

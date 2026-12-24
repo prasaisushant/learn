@@ -89,7 +89,12 @@ flowchart LR
   W1 --> D[("Database, Redis")]
 ```
 
-Everything that must survive a request is **outside** of the worker: database, Redis, files. Only the OPcache is shared, and it contains the program, not the data.
+Everything that must survive a request is **outside** of the worker: database, Redis, files.
+
+**The login is such a thing.** PHP keeps it in a **session**. By default, this is a small **file on the local disk** (`session.save_handler = files`). With one server, nobody notices. With two containers, the login is lost at random, because each one looks into its own files. Before you start a second copy, move the sessions to Redis or to the database (in Laravel: `SESSION_DRIVER=redis`).
+
+The file has a second surprise: PHP **locks** it during the whole request. If one user opens four tabs, the four requests wait for each other, and four workers are busy for one person. The developers can close the session early with `session_write_close()`.
+ Only the OPcache is shared, and it contains the program, not the data.
 
 ## In depth
 
@@ -111,8 +116,12 @@ Everything that must survive a request is **outside** of the worker: database, R
 | --- | --- | --- |
 | `php:8.5-cli` | Only the command | Jobs, workers of a queue |
 | `php:8.5-fpm` | PHP-FPM on port 9000 | Together with nginx |
-| `php:8.5-apache` | The web server Apache with PHP inside | One container, simple. Many old programs need its `.htaccess` files |
+| `php:8.5-apache` | The web server Apache with PHP inside | One container, simple. Many old programs need its `.htaccess` files: small files with settings of Apache in the folders of the page, for example for redirects. nginx ignores them |
 | `composer:2` | The package manager | Build stage |
+
+All of them also exist with `-alpine`. Take the normal Debian variant, unless you have tested Alpine with all your extensions: the packages have other names there, and some conversions of letters work differently.
+
+In the Apache image, each connection gets a whole process with PHP inside, also for a picture. So it needs more memory for the same number of guests than nginx with PHP-FPM.
 
 **FrankenPHP** is a newer way: web server and PHP in one program. It can also keep an application in memory between requests ("worker mode"). Then the rule "it forgets everything" is not true any more, and the program must be made for it.
 
@@ -145,7 +154,9 @@ Files in `conf.d` are read after it, in alphabetical order. The last one wins, t
 | `upload_max_filesize` | Largest single file | 2M |
 | `post_max_size` | Largest whole request, must be larger than the one before | 8M |
 
-`php --ini` shows which files were read, `php -i` all values.
+`php --ini` shows which files were read, `php -i` all values, `php -m` the extensions.
+
+**A trap on normal servers:** these commands show the values of the **command line**. PHP-FPM may read other files. On Debian and Ubuntu, there are two folders, `/etc/php/8.5/cli` and `/etc/php/8.5/fpm`, and the pool file can change values too. Ask PHP-FPM itself: `php-fpm8.5 -i` (in the official image `php-fpm -i`). In our image, both read the same files.
 
 ### How many workers?
 
@@ -168,9 +179,27 @@ seg 13 workers, 60 MB each | 780 MB | blue
 seg reserve | rest | green
 ```
 
-**Memory for the container, minus about 150 MB, divided by the real memory of one worker.** Measure the worker with `ps` or `docker top`. Typical values are 30 to 80 MB.
+**Memory for the container, minus about 150 MB, divided by the real memory of one worker.** Measure the worker with `ps` or `docker top`, as in step 3 of the lab. Typical values are 30 to 80 MB.
 
-And the other side: 13 workers can hold 13 connections to the database. With 10 containers, these are 130.
+**Where do you write it?** You add a small file of your own to the image. PHP-FPM reads all files in `/usr/local/etc/php-fpm.d/` in alphabetical order, and the last one wins. So its name begins with `zz`. This is the one of our lab:
+
+```ini title="pool.conf, copied to php-fpm.d/zz-station.conf"
+[global]
+process_control_timeout = 30s
+
+[www]
+pm = static
+pm.max_children = ${FPM_CHILDREN}
+pm.max_requests = 1000
+pm.status_path = /fpm-status
+request_terminate_timeout = 30
+```
+
+- `[global]` holds settings for PHP-FPM itself. The one here is about the stop, see [below](#in-production).
+- `[www]` is the name of the pool. It must be the same as in the file of the image. Otherwise, you make a second pool.
+- `${FPM_CHILDREN}` is replaced by an environment variable at the start. The **name** is our own invention. The Dockerfile sets it to 8, and you can change it for each container.
+
+And the other side: 13 workers can hold 13 connections to the database. With 10 containers, these are 130. Normally, PHP closes the connection after each request. With **persistent connections** (`PDO::ATTR_PERSISTENT`), each worker keeps its own, also at night. That saves time, but an open transaction of one guest can reach the next one.
 
 Too few workers: guests wait, although the server is idle. Too many: 137, killed by the kernel.
 
@@ -180,6 +209,19 @@ PHP translates the program into its own code (*opcodes*). So that this does not 
 
 But how does it notice a change in a file?
 
+```scene
+title Lena's change does not appear
+l person 0,1 "Lena"
+f file 33,1 "Menu.php" "on the disk"
+o box 66,1 "OPcache" "in memory"
+w clock 100,1 "Worker"
+step At the first visit, PHP translates the file and puts the result into the OPcache. | f>o "Coffee" blue | hi o
+step From now on, all workers read it from the memory. Nobody looks at the disk. | o>w "Coffee" green | hi w
+step Lena changes the file. On the disk stands "Espresso". | l>f "Espresso" orange | hi f
+step The worker still asks the OPcache. | o>w "Coffee" red | hi o
+step A reload empties the OPcache. The next visit translates the new file. | f>o>w "Espresso" green | hi w
+```
+
 | Setting | What happens |
 | --- | --- |
 | `opcache.validate_timestamps = 1` (default) | It looks at the time of the file, at most every 2 seconds |
@@ -187,7 +229,9 @@ But how does it notice a change in a file?
 
 So Lena's change was correct, and the file on the disk was new. Only the program in memory was the old one. With `0`, you need a restart or a reload (`SIGUSR2` to the master).
 
-A second trap, without containers: if you deploy by switching a link (`current -> release-42`), nginx should send the **real** path to PHP (`$realpath_root` instead of `$document_root`). Otherwise, PHP keeps running the old release.
+A second trap, without containers: if you deploy by switching a link (`current -> release-42`), nginx should send the **real** path to PHP (`$realpath_root` instead of `$document_root`). Otherwise, PHP keeps running the old release. PHP also remembers for up to 120 seconds where a link leads (`realpath_cache_ttl`), so the old release can live on for two minutes. A reload ends both.
+
+**OPcache has a size.** Large frameworks have more than 10,000 files. If `opcache.max_accelerated_files` (10,000) or `opcache.memory_consumption` (128 MB) is too small, PHP throws translations away and makes them again, all day long. The function `opcache_get_status()` shows `cache_full: true`. Raise both. And after each start, the OPcache is empty: the first guests wait longer. Let your pipeline visit the important pages once, before the container gets guests.
 
 ### Composer
 
@@ -237,7 +281,51 @@ location = /index.php {
 | `location = /index.php` | Exactly this one script. A common template, `location ~ \.php$`, starts **every** PHP file that somebody has managed to upload |
 | `SCRIPT_FILENAME` | The path **in the PHP container**. If it is wrong: "File not found." |
 
-Both containers need files: nginx the pictures and styles from `public`, PHP the program. In the lab, one Dockerfile makes both images with two targets.
+Both containers need files: nginx the pictures and styles from `public`, PHP the program.
+
+### The complete Dockerfile
+
+One Dockerfile makes both images. This is the one of the lab:
+
+```dockerfile
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-interaction --no-scripts --no-autoloader
+COPY src ./src
+RUN composer dump-autoload --no-dev --classmap-authoritative
+
+FROM php:8.5-fpm AS app
+RUN docker-php-ext-install pdo_mysql \
+ && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+COPY php.ini /usr/local/etc/php/conf.d/zz-station.ini
+COPY pool.conf /usr/local/etc/php-fpm.d/zz-station.conf
+ENV FPM_CHILDREN=8
+WORKDIR /app
+COPY --from=vendor /app/vendor ./vendor
+COPY src ./src
+COPY public ./public
+USER www-data
+
+FROM nginx:1.30 AS web
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY public /app/public
+```
+
+| Stage | What it does |
+| --- | --- |
+| `vendor` | Fetches the libraries. The two lists are copied first, for the cache. `--no-autoloader` waits with the list of classes, because our own classes are not there yet. After `COPY src`, `dump-autoload` makes it. `--no-scripts` starts no commands of the project |
+| `app` | PHP-FPM with the extension, the right `php.ini`, our pool and the program. The files belong to root, and `www-data` may only read them. That is good: nobody can change the program from outside |
+| `web` | nginx with its configuration and the files that everybody may see |
+
+A build makes only the last stage by default. The option `--target` names another one, so you build twice:
+
+```bash norun
+docker build --target app -t station-app station
+docker build --target web -t station-web station
+```
+
+Compose does the same with `target:`. If the program must write, for example uploads, give it a volume that belongs to `www-data`. Do not make the program itself writable.
 
 ### 502, 504, 413, and "File not found."
 
@@ -251,7 +339,18 @@ Both containers need files: nginx the pictures and styles from `public`, PHP the
 | Upload has 0 bytes, status 200 | PHP refuses the size **without an error** | `post_max_size`, `upload_max_filesize` |
 | White page, status 500 | An error that is not shown | The log |
 
-So a large file must pass **three** gates: `client_max_body_size`, `post_max_size`, `upload_max_filesize`.
+So a large file must pass **three** gates, and the smallest one decides:
+
+```scene
+title The way of a photo
+p file 0,1 "Photo" "9.5 MB"
+a firewall 30,1 "nginx" "10 MB"
+b firewall 65,1 "PHP: whole request" "post_max_size 9 MB"
+c firewall 100,1 "PHP: one file" "upload_max_filesize 8 MB"
+step The first gate is in nginx. If the file is too large here, the visitor gets an honest 413. | p>a "9.5 MB" green | hi a
+step The second gate is in PHP. If the request is too large, PHP throws **everything** away, writes a warning, and goes on. The status is 200. | a>b "9.5 MB" red | hi b
+step The third gate looks at each file. If one is too large, the program gets an error code 1 for it, and must tell the visitor. | b>c "" orange | hi c
+```
 
 ### Laravel, Symfony, WordPress
 
@@ -266,10 +365,11 @@ So a large file must pass **three** gates: `client_max_body_size`, `post_max_siz
 
 (From the documentation, not tested in our lab.)
 
-- **`php artisan optimize` reads all variables and writes them into a file.** After that, changed variables have no effect. So call it **at the start of the container**, not in the Dockerfile.
+- **`php artisan optimize` reads all variables and writes them into a file.** After that, changed variables have no effect. So call it **at the start of the container**, not in the Dockerfile. There is a second effect: the function `env()` then gives nothing any more in the program. It may stand only in the files of the folder `config/`. If everything works on the laptop, and settings are empty in production, look for this.
 - **`APP_DEBUG=true`** in production shows all settings on each error page, with the passwords.
 - **`APP_KEY`** is the key for cookies. It must be the same in all copies, and must not change. You know this from [.NET](/programming/deploying/08-dotnet-production/#several-copies).
-- **Workers of a queue** (`queue:work`) are programs that keep running. They know nothing of a new version until they are started again. Each one is a container of its own.
+- **Workers of a queue** (`queue:work`) are programs that keep running. They know nothing of a new version until they are started again. Each one is a container of its own. On a normal server, the release script calls `php artisan queue:restart`. Each worker then finishes its job and ends, and Supervisor or systemd starts it again.
+- **A job runs twice?** Laravel gives a job to a second worker if the first one has not finished after `retry_after` seconds (90 by default). So `retry_after` must be longer than the longest job, and longer than the `--timeout` of the worker. And a job should do no harm if it runs twice.
 - **WordPress** installs updates and plugins by writing into its own folder. This does not fit to containers. Either you put plugins into the image and set `DISALLOW_FILE_MODS`, or you leave it on a server with a volume, and make good backups. Old plugins are the most frequent way in for attackers.
 
 ## Worked example
@@ -310,8 +410,8 @@ Blue Cup, station, PHP 8.5.14
 Coffee   3.50
 Tea      2.50
 User-agent: *
-172.18.0.3 -  24/Dec/2026:09:51:12 +0000 "GET /index.php" 200
-172.18.0.3 -  24/Dec/2026:09:51:13 +0000 "GET /index.php" 200
+172.19.0.3 -  24/Dec/2026:11:35:03 +0000 "GET /index.php" 200
+172.19.0.3 -  24/Dec/2026:11:35:03 +0000 "GET /index.php" 200
 ```
 
 The log of PHP knows two requests, not three. nginx delivered `robots.txt` alone.
@@ -346,7 +446,30 @@ No answer that `curl` could understand. So a load balancer with an HTTP check on
 finished after 4.0 seconds
 ```
 
-Each worker answered twice, one guest after the other: 4 seconds instead of 2. Now with only two workers:
+Each worker answered twice, one guest after the other: 4 seconds instead of 2.
+
+How large is one worker? `docker top` lists the processes of a container, and `-o` chooses the columns: the number, the real memory (`rss`, in KB) and the command:
+
+```bash
+docker top 13-php-app-1 -o pid,rss,args
+```
+
+```text
+PID                 RSS                 COMMAND
+13273               25804               php-fpm: master process (/usr/local/etc/php-fpm.conf)
+13337               16860               php-fpm: pool www
+13338               16216               php-fpm: pool www
+13339               15832               php-fpm: pool www
+13341               15836               php-fpm: pool www
+13342               15836               php-fpm: pool www
+13343               15828               php-fpm: pool www
+13344               15836               php-fpm: pool www
+13345               15828               php-fpm: pool www
+```
+
+The first line is the master. A worker of our tiny program needs about 16 MB after some requests, and 9 MB before the first one. A part of it, the OPcache, is counted in each line, but exists only once. So this calculation is a bit too careful, and that is good. For 1 GB: (1024 - 150) / 17 is 51 workers. A real Laravel program needs three to five times as much for each one, so measure yours after some hours of real work.
+
+Now with only two workers. `FPM_CHILDREN` is the variable from our `pool.conf`:
 
 ```bash
 FPM_CHILDREN=2 docker compose up -d 2> /dev/null
@@ -360,10 +483,10 @@ docker stats --no-stream --format '{{.Name}} CPU {{.CPUPerc}} memory {{.MemUsage
       4 answered by worker 7
       4 answered by worker 8
 finished after 8.0 seconds
-13-php-app-1 CPU 0.01% memory 12.04MiB / 15.71GiB
+13-php-app-1 CPU 0.01% memory 11.77MiB / 15.71GiB
 ```
 
-8 seconds, and the CPU did nothing. This is the picture from "Why this matters".
+8 seconds, and the CPU did nothing. This is the picture from "Why this matters". (We started nginx again too, because the new PHP container may have a new address, and nginx asks for it only at its start.)
 
 **4. Lena's change.** First look at the menu, then change the file in the container, and look again:
 
@@ -408,6 +531,8 @@ received 0 bytes, error code none
 status 200
 ```
 
+`error code 0` means "all good". A `1` would mean that this one file is larger than `upload_max_filesize`. `none` means that there is no file at all: PHP has thrown the whole request away.
+
 The second file has disappeared, and the status is 200. PHP writes a small warning into the log, nothing more.
 
 **6. An error, with and without `php.ini`.** `/bookings` asks a database that does not exist. First our image:
@@ -422,7 +547,7 @@ status 500
 PDOException: PDO::__construct(): php_network_getaddresses: getaddrinfo for db.example.internal failed: Name or service not known in /app/public/index.php:27
 ```
 
-The visitor sees nothing, the log has everything. Now the same program in the untouched image. `php -S` is a small web server for tests:
+The visitor sees nothing, the log has everything. Now the same program in the untouched image. `php -S` is a small web server for tests. `-t` names its root folder, and the file at the end answers each address:
 
 ```bash
 docker compose cp app:/app bare-app 2> /dev/null
@@ -433,7 +558,7 @@ docker rm -f bare
 ```
 
 ```text
-aced417abca65faf17929f868c6ad53098445afe13ef74946a87b09e41ea72a9
+180efb8809e42393b8a1be54728e595bef37e749d28ca0f1f3bcb21aec2b4c99
 <br />
 <b>Fatal error</b>:  Uncaught PDOException: could not find driver in /app/public/index.php:27
 Stack trace:
@@ -443,7 +568,24 @@ bare
 
 Every visitor sees the path of the program, the beginning of the address of the database, and the name of its user. PHP hides only the password. (This image also lacks the extension for MySQL, so the error is another one.)
 
-**7. Clean up** when you have done the exercises: `./teardown.sh`.
+**7. Stop it while a guest waits.** `/slow` needs two seconds. We stop PHP after half a second:
+
+```bash
+curl -s -w 'status %{http_code}\n' http://localhost:8140/slow &
+sleep 0.5
+docker compose stop app 2> /dev/null
+wait
+docker compose start app 2> /dev/null
+```
+
+```text
+answered by worker 22
+status 200
+```
+
+The guest got the answer, and only then PHP ended. This is **not** the default! It works because of the line `process_control_timeout` in our `pool.conf`. We tried it without this line: status 502, in the middle of the request.
+
+**8. Clean up** when you have done the exercises: `./teardown.sh`.
 
 ## Exercises
 
@@ -499,6 +641,7 @@ There are three faults in `broken/station`. It is finished when `/` answers with
 
 ```bash norun
 docker compose -f broken/compose.yaml up -d --build
+docker compose -f broken/compose.yaml restart web
 sleep 2
 curl -s http://localhost:8142/
 curl -s http://localhost:8142/bookings
@@ -585,7 +728,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **The status page** (`pm.status_path`) shows free and busy workers and the length of the queue. An exporter brings it to Prometheus. An alarm on "no free worker" is the best one for PHP.
 - **The slow log** (`slowlog` and `request_slowlog_timeout = 5s`) writes the line of code in which a slow request is waiting.
-- **A stop** is clean by default: the image uses SIGQUIT, and PHP-FPM then finishes running requests. Give it enough time (`process_control_timeout`).
+- **A stop is not clean by default.** The image sends SIGQUIT, "finish and go". But `process_control_timeout` is 0, so PHP-FPM waits 0 seconds for its workers, and running requests are cut off. The same happens at each reload. Set it to a little more than your longest normal request, in the section `[global]`. And give the container still more time: `docker stop -t 40`, `stop_grace_period: 40s` in Compose, or `terminationGracePeriodSeconds: 40` in Kubernetes.
+- **Where are the errors?** In the official image, they go to the log of the container. If they are missing, look for these lines in the settings of PHP-FPM: `error_log = /proc/self/fd/2` and `catch_workers_output = yes`. The frameworks write into a file of their own by default. In Laravel, `LOG_CHANNEL=stderr` changes it. In Symfony, it is the setting of its library Monolog.
 
 ## The same idea in other languages
 
@@ -606,7 +750,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Task | Command |
 | --- | --- |
 | Which settings files? | `php --ini` |
-| All values | `php -i` |
+| All values | `php -i` for the command line, `php-fpm -i` for the web |
 | Extensions | `php -m` |
 | Test the pool | `php-fpm -tt` |
 | Reload | `kill -USR2` to the master |

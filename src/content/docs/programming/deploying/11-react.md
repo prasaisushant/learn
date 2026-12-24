@@ -157,7 +157,7 @@ location / {
 }
 ```
 
-`$uri` is the wanted path. `try_files` takes the first thing that exists.
+`$uri` is the wanted path. `try_files` takes the first thing that exists. If nothing exists, it uses the last entry: here the page itself. With `=404` as the last entry, the answer is the status code 404.
 
 But **not for `/assets/`**. If a missing script gets `index.html` with status 200, the browser says: `Expected a JavaScript module script but the server responded with a MIME type of "text/html"`. An honest 404 is better, and your monitoring sees it.
 
@@ -178,9 +178,20 @@ A browser keeps files, to be fast. How long, the server says in the header `Cach
 
 Three ways to help, and the first two fit together:
 
-1. Keep the old files of the last days beside the new ones. Easy with a bucket: upload, do not delete at once.
+1. Keep the old files of the last days beside the new ones. Easy with a bucket: upload, do not delete at once. With an nginx image, the new container has only the new files. So take the old ones out of the last image. This line stands **before** the `COPY` of the new files:
+
+   ```dockerfile
+   COPY --from=registry.example.com/guest:previous /usr/share/nginx/html/assets /usr/share/nginx/html/assets
+   ```
+
+   The pipeline gives the running version the name `previous` before it builds. Since each file has its hash in the name, old and new ones do not disturb each other. The folder grows with each release, so begin again from zero now and then, or use a bucket if you deliver often.
 2. The program catches this error and loads the page again. The developers must write this.
 3. In a rolling update with several copies: first the files, then `index.html`. If old and new containers answer in turn, a new `index.html` can meet an old container without the new files.
+
+**Two caches that a rollback does not reach:**
+
+- **A CDN also keeps errors.** If somebody asks for a new file ten seconds too early, the CDN may remember the 404 for minutes, for everybody. Delete this address from the CDN now, and set the time for errors to a few seconds.
+- **A service worker** is a small script that stays **in the browser** and answers from its own store, even without a network. Web pages that you can install like an app have one. If it is wrong, neither the CDN nor your old version helps, because the browser does not ask you any more. The way out: deliver a new worker under **the same name** (mostly `sw.js`) that empties the store. For the future: `no-cache` for `sw.js`. And ask each team if they use one.
 
 ### Settings: the finished file
 
@@ -203,25 +214,65 @@ So how can one image serve test and production?
 | **A small file at run time** | `config.js` is written when the container starts, and loaded before the program. You do this in the lab |
 | One build for each stage | Simple. But then you never test the exact files that go to production |
 
+This is the best way in nginx. `/api/` gets a block of its own. Otherwise, the fallback answers the question for data with `index.html` and status 200:
+
+```nginx
+location /api/ {
+    proxy_pass http://api:8080/;
+}
+```
+
+The slash at the end of `proxy_pass` cuts off `/api`: from `/api/menu` becomes `/menu`. The address behind it may differ in test and production. In the lab, it comes from a variable.
+
 **CORS**: a browser refuses by default that a page of `shop.example.com` reads answers of `api.example.com`. The API must allow it with a header. If page and API share one host, the problem does not exist.
+
+If cookies go along, the header must name the page **exactly**: `Access-Control-Allow-Origin: https://shop.example.com`, together with `Access-Control-Allow-Credentials: true` and `Vary: Origin`. A star is then forbidden. Take care with APIs that simply send back whatever origin asks: then every page on the internet may read the data of your users who are logged in. A fixed list belongs there.
 
 ### Under a path
 
 If the page is not at `/` but at `/guest/`, the build must know it, because the paths in `index.html` begin with `/assets/`. Otherwise: a white page and many 404s. In Vite it is `base: '/guest/'`, in Angular `--base-href /guest/`.
+
+Two more things must know the path. The part of the program that reads the address, the **router**, needs the same prefix (`basename="/guest"` in React Router). Otherwise the files load, but no page fits. And the web server needs the fallback for this path, with the files in a folder `guest`:
+
+```nginx
+location /guest/ {
+    try_files $uri /guest/index.html;
+}
+```
 
 ### Where to put it?
 
 | Place | Good | Think of |
 | --- | --- | --- |
 | nginx in a container | Same way as all other services | Needs the configuration of this page |
-| Bucket and CDN (S3 with CloudFront, and others) | Cheap, fast in the whole world | Fallback and headers are set there. After an update, `index.html` must be invalidated |
+| Bucket and CDN (S3 with CloudFront, and others) | Cheap, fast in the whole world | Fallback and headers are set there. After an update, the CDN must throw away its copy of `index.html` (*invalidate* it) |
 | Cloudflare Pages, Netlify, Vercel | Everything is done for you | One more provider |
 
-A **CDN** (*content delivery network*) keeps copies in many cities, near the users.
+A **CDN** (*content delivery network*) keeps copies in many cities, near the users. In CloudFront, you invalidate a file like this: `aws cloudfront create-invalidation --distribution-id ID --paths /index.html`.
+
+**A surprise with S3:** for a missing file, a private bucket answers **403**, not 404. It says "you may not know if this exists". Many people then set in CloudFront: "for 403 and 404, send `/index.html` with status 200". This is a fallback, but it also covers missing scripts and errors of the API. Better is a small CloudFront Function that changes only the addresses of pages.
+
+**nginx in a strict cluster:** Kubernetes often demands a normal user and a read-only file system. nginx still wants to write its process number and some temporary files. So either take the image `nginxinc/nginx-unprivileged`, which writes only into `/tmp` and listens on 8080, or give the folders `/var/cache/nginx`, `/run` and `/tmp` an empty writable volume (`emptyDir`). A normal user cannot open port 80, so use 8080 in the container, in the checks and as the target of the Service.
 
 ### Headers that protect
 
-A frontend should at least have a **Content-Security-Policy** (CSP). It says from where scripts may come, so that a foreign script has less power. Begin with `Content-Security-Policy-Report-Only`, which only reports. The developers must help: some libraries need exceptions.
+A frontend should at least have a **Content-Security-Policy** (CSP). It says from where the page may load things, so that a foreign script has less power. One example:
+
+```text title="Example"
+Content-Security-Policy: default-src 'self'; connect-src 'self' https://api.example.com; img-src 'self' https://cdn.example.com
+```
+
+| Part | For |
+| --- | --- |
+| `default-src 'self'` | Everything that is not named: only from our own address |
+| `connect-src` | Which APIs the program may call |
+| `img-src`, `style-src`, `script-src` | Pictures, styles, scripts |
+
+A script that stands directly **in** the HTML (*inline*) is then blocked. The simplest repair is to move it into a file of its own. Or put its hash into the rule (`'sha256-...'`), and calculate it again after each change.
+
+A script of another company has all rights of your page. `<script src="..." integrity="sha384-..." crossorigin="anonymous">` lets the browser refuse the file if its content has changed. This is called **Subresource Integrity**. If the company changes its file often, keep a checked copy on your own server.
+
+How to introduce a CSP without breaking the page? Begin with `Content-Security-Policy-Report-Only`, which only reports. The developers must help: some libraries need exceptions.
 
 A trap in nginx: `add_header` in a `location` **removes** all `add_header` lines of the level above. If you set security headers in `server` and a cache header in `location`, the security headers are gone there.
 
@@ -233,7 +284,7 @@ A trap in nginx: `add_header` in a `location` **removes** all `add_header` lines
 2. Is this file in the new version? `ls /usr/share/nginx/html/assets` says no. The new one is `Menu-Dq81xYzA.js`.
 3. So who asks for the old name? People who had the page open before 14:00. This explains the five percent, and why a reload helps.
 4. **Is `index.html` cached?** `curl -I` shows `Cache-Control: no-cache`. Good. Otherwise, it would be many more, and for longer.
-5. **Now:** put the files of the last version back beside the new ones. The 404s stop.
+5. **Now:** put the files of the last version back beside the new ones, with the `COPY --from` line from above. The 404s stop.
 6. **For the future:** the pipeline keeps the files of the last three versions, and the developers catch the error and load the page again.
 
 ## Demo lab
@@ -256,7 +307,7 @@ du -sh node_modules dist
 ```
 
 ```text
-added 19 packages, and audited 20 packages in 880ms
+added 19 packages, and audited 20 packages in 989ms
 > guest@1.0.0 build
 > vite build
 vite v8.4.6 building client environment for production...
@@ -267,7 +318,7 @@ computing gzip size...
 dist/index.html                  0.33 kB │ gzip:  0.22 kB
 dist/assets/Menu-BNdIUDjq.js     0.18 kB │ gzip:  0.15 kB
 dist/assets/index-CZnzb5gC.js  220.50 kB │ gzip: 69.25 kB
-✓ built in 117ms
+✓ built in 160ms
 49M	node_modules
 236K	dist
 ```
@@ -297,7 +348,7 @@ docker rm -f plain
 ```
 
 ```text
-3e2e9982ba864e10b7a93dd8d1aa2a81f7151847628c6794c04b9d0b05b67f56
+1040ba92706c47ccd18d522e7be08497812578e1587e073b8cc2afaccea462a0
 / 200
 /menu 404
 no Cache-Control header
@@ -309,10 +360,22 @@ Without the header, each browser guesses how long it keeps `index.html`.
 **4. The good configuration.** Look at the three important files:
 
 ```bash
-cat nginx.conf 40-config.sh
+cat Dockerfile nginx.conf 40-config.sh
 ```
 
 ```text
+FROM node:24-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM nginx:1.30-alpine
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY 40-config.sh /docker-entrypoint.d/
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 8080
 server {
     listen 8080;
     root /usr/share/nginx/html;
@@ -337,7 +400,7 @@ server {
 echo "window.config = { branch: \"${BRANCH:-branch not set}\" };" > /usr/share/nginx/html/config.js
 ```
 
-nginx images run all scripts in `/docker-entrypoint.d/` at the start. `${BRANCH:-text}` means: the variable, or this text if it is not set. Build and start:
+First comes the Dockerfile: build with Node.js, then copy `dist` and two files into an nginx image. After it, the configuration of nginx, and the small script. nginx images run all scripts in `/docker-entrypoint.d/` at the start. `${BRANCH:-text}` means: the variable, or this text if it is not set. Build and start:
 
 ```bash
 cd ..
@@ -351,8 +414,8 @@ curl -sI http://localhost:8120$script | grep -i cache-control
 ```
 
 ```text
-sha256:40e3cd09c42412c26eef6a51e43a990501b3aea42e9e700148c15165c3924bde
-a1eb2d01602c92723bb73c6854bef7be8067b6e0b8b2d94f6b09b9e1cf40057d
+sha256:6452f36d6a1cde731a4cf878ce9c12901ec6c6a58e972da584fa57ec411671c9
+74d59a3ddc77e83081205b517c068a5a19345d5b96b70879601c2582cbbc6ea5
 / 200
 /menu 200
 /assets/old-file.js 404
@@ -375,11 +438,11 @@ curl -s http://localhost:8120/config.js
 ```text
 window.config = { branch: "market" };
 guest
-1b2a6be61412a103ad0d379c2d16c9bf3a1697893817cd192b7100195204ad0c
+3052d0791d36000c139483ed5f5e8f9b77b2411d9dbfbf811147f2f3eb3e68c4
 window.config = { branch: "harbour" };
 ```
 
-Reload the page in the browser: the title has changed, without a build. Only do this with settings that everybody may see.
+Reload the page in the browser: the large heading now says "harbour", without a build. (The text in the tab of the browser always stays "Blue Cup".) Only do this with settings that everybody may see.
 
 **6. Compression.** `-H` sends a header, here "I understand gzip", as every browser does:
 
@@ -394,7 +457,49 @@ normal: 220506 bytes
 gzip: 80745 bytes
 ```
 
-**7. Clean up** when you have done the exercises: `./teardown.sh`.
+The build in step 1 promised 69 KB, and here it is 81 KB. nginx packs each time, so it packs quickly and less tightly. The proof that packing is on is the header `Content-Encoding: gzip` in the answer. Modern browsers and CDNs also know **Brotli** (`br`), which packs a bit better. A CDN has a switch of its own for this.
+
+**7. The API under the same address.** We start a tiny API and an nginx that passes `/api/` on to it. The folder `with-api` holds a **template**: the nginx image replaces `${API_ADDRESS}` by the variable at the start.
+
+```bash
+cat with-api/default.conf.template
+docker network create guest-net > /dev/null
+docker run -d --name api --network guest-net node:24-slim node -e 'require("http").createServer((q, a) => a.end("the API got " + q.url + "\n")).listen(8080)'
+docker run -d --name guest-api --network guest-net -p 8123:8080 -e API_ADDRESS=api:8080 -v "$PWD/with-api:/etc/nginx/templates:ro" guest
+sleep 2
+curl -s http://localhost:8123/api/menu
+curl -s -o /dev/null -w '/menu %{http_code} %{content_type}\n' http://localhost:8123/menu
+```
+
+```text
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+
+    # Questions for the API: pass them on. The address comes from the variable API_ADDRESS.
+    location /api/ {
+        proxy_pass http://${API_ADDRESS}/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /assets/ {
+        try_files $uri =404;
+    }
+
+    location / {
+        try_files $uri /index.html;
+    }
+}
+2ecce865c61d16a6c8d8a6bea72224d99a9032425f8a5baadb0b830e0b30e455
+a22340665401d4b83102c2343d9d82bf888648c95b64df190df2b9e9d790781a
+the API got /menu
+/menu 200 text/html
+```
+
+`/api/menu` arrived at the API as `/menu`, and `/menu` is still a page. In production, only `API_ADDRESS` is another one. The program in the browser knows nothing of it.
+
+**8. Clean up** when you have done the exercises: `./teardown.sh`.
 
 ## Exercises
 
@@ -444,9 +549,9 @@ gzip: 80745 bytes
 
 Time limit: 15 minutes. Run `./break.sh`.
 
-**What the user reports:** "I wrote my own Dockerfile. First it does not build. My colleague had it running once, but then F5 did not work, and the title was wrong."
+**What the user reports:** "I wrote my own Dockerfile. First it does not build. My colleague had it running once, but then F5 did not work, and the heading was wrong."
 
-It is right when the title says "Blue Cup, airport", also after F5 on `/menu`. There are three faults. In this version, the branch comes from `VITE_BRANCH`, not from `config.js`.
+It is right when the large heading on the page says "Blue Cup, airport", also after F5 on `/menu`. There are three faults. In this version, the branch comes from `VITE_BRANCH`, not from `config.js`.
 
 ```bash norun
 docker build -t guest:broken broken
@@ -460,7 +565,7 @@ docker exec broken grep -rlo airport /usr/share/nginx/html
 
 1. `"/app/build": not found`. This is the folder of the old Create React App. Vite writes to `dist`. Correct the `COPY` line.
 2. `/menu` gives 404. The usual configuration of nginx has no fallback. Copy the good `nginx.conf` into `broken/`, add `COPY nginx.conf /etc/nginx/conf.d/default.conf`, and use port 8080: `-p 8122:8080`.
-3. The title says "branch not set", and `grep` finds nothing. `-e` at the start is too late. The value must be there during the build:
+3. The heading says "branch not set", and `grep` finds nothing. `-e` at the start is too late. The value must be there during the build:
    ```bash norun
    docker build -t guest:broken --build-arg VITE_BRANCH=airport broken
    ```

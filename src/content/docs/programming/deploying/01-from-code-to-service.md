@@ -81,7 +81,7 @@ After this page you can:
 
 - [The shell](/linux/01-shell/) and [processes](/linux/05-processes/)
 - [Ports](/networking/18-tcp-and-udp/), at least what a port number is
-- Docker on your computer. On Ubuntu: `sudo apt install docker.io`, then `sudo usermod -aG docker $USER`, then log out and in again. The second command lets you use `docker` without `sudo`. Members of this group can become root, so do it only on your own machine.
+- Docker on your computer. On Ubuntu: `sudo apt install docker.io docker-buildx docker-compose-v2`, then `sudo usermod -aG docker $USER`, then log out and in again. The second command lets you use `docker` without `sudo`. Members of this group can become root, so do it only on your own machine. `docker-buildx` is the modern builder, and `docker-compose-v2` starts several containers from one file. Both are used in later lessons, and Ubuntu does not install them by itself.
 
 You need no Java, no Node.js and no compiler. All of that runs in containers here.
 
@@ -183,7 +183,7 @@ seg 1 | patch: only repairs | green
 It is a promise by people, not a law of nature. In `package.json`, `^5.0.0` means
 "5.0.0 or newer, but below 6", and `~5.0.0` means "5.0.0 or newer, but below 5.1".
 
-### Three families of languages
+### Three families of languages, and the browser
 
 What must be on the server depends on **when** the translation happens.
 [Languages compared](/programming/01-languages/) explains this in detail. Here is
@@ -207,6 +207,13 @@ Java and in C. The tool `file` says what a file is:
 - `Zip archive data`: a `.jar` is a packed folder, in the same format as a `.zip` file. Inside is bytecode. No CPU understands it. It needs `java`.
 - `ELF 64-bit LSB executable, x86-64`: machine code for Linux on an Intel or AMD processor. The kernel can start it directly.
 - `dynamically linked, interpreter ...`: it still needs the C library at the start, and this helper loads it.
+
+The rest matters less, but nothing in it is a fault:
+
+- In the first line, `made by`, `extract using`, `uncompressed size 0` and `method=store` describe only the **first entry** of the packed folder. That is a folder, and a folder has no size. The jar is not empty.
+- `LSB` and `version 1 (SYSV)` name the byte order and the version of the file format. You can ignore them.
+- `for GNU/Linux 3.2.0` is the oldest kernel on which the C library of this program works.
+- `not stripped`: the names of the functions are still inside. This helps when you search for a fault, and [C and C++](/programming/deploying/15-c-and-cpp/) uses it.
 
 That is why the C program is only a few kilobytes, and needs a computer of the same
 type, while the `.jar` runs on every computer that has Java.
@@ -286,15 +293,21 @@ deliver something that nobody has tested.
 | File, mounted into the container | Longer configuration, certificates, passwords | The program must be allowed to read it |
 | Command-line argument | Rare | Everybody on the machine sees it with `ps` |
 | Inside the artifact | Defaults | Never secrets |
+| Fetched from a **secret manager** at the start | Passwords and keys in larger companies | One more service that must be up when you start |
+
+**What is a secret manager?** Vault, or the ones of the cloud companies, are like the key cabinet of a hotel. The program shows who it is and gets the key. The cabinet writes down who took which key and when, and it can change the lock each night, or give out keys that work for only one hour. The price: each program needs an identity of its own, and if the cabinet is closed, nobody can start.
+
+**Everything in a variable is text.** This is a trap for switches. `FEATURE=false` is the text "false", and in JavaScript every text that is not empty counts as true. So `if (process.env.FEATURE)` switches the feature **on**. The quick help is to remove the variable. The real repair is a comparison in the code: `process.env.FEATURE === 'true'`.
 
 ### What a good service does
 
 Languages differ, but a service that is easy to run always does the same things.
-A well-known list of such rules is called **The Twelve-Factor App**. The ones that
-you will meet each day:
+A well-known list of such rules is called **The Twelve-Factor App**. Here are the ones that
+you will meet each day, with two that containers added (`0.0.0.0` and the health address):
 
 - It takes its settings from the environment, not from the code.
 - It writes its log to **standard output**, not into a file inside the container.
+- It checks at the start if all settings are there, and ends at once with a clear message if one is missing. (The message names the setting, never the value of a password.) Then a bad release stops itself: the new copy never becomes ready, and the old ones go on serving.
 - It listens on `0.0.0.0`, all addresses, and on a port that you can choose.
 - It keeps nothing important on its own disk or in its memory. Then you can start two of them, or throw one away.
 - It starts quickly and stops cleanly. [Running well](/programming/deploying/03-running-well/) is about this.
@@ -307,6 +320,15 @@ looks healthy in its log. Many development servers do exactly that.
 
 ### Reading the first error
 
+Long errors look different in each language, and the important line is not always at the same place:
+
+| Language | Where to look |
+| --- | --- |
+| Java, C# | The last `Caused by` or the innermost error, then the first line of your own project |
+| Python | The **last** line is the error. The calls stand above it, the newest at the bottom. `KeyError: 'DB_URL'` with `os.environ` above it means: this variable is not set |
+| Go | The first line. Below `goroutine 1` stands the place |
+| JavaScript, PHP, Ruby | The first line, and below it the first file of your own project |
+
 When a program does not start, the **kind** of the error tells you which of the
 five places is broken:
 
@@ -317,7 +339,7 @@ five places is broken:
 | `You must install or update .NET to run this application` | Process | The .NET runtime is missing or has another version |
 | `Cannot find module 'express'` | Artifact | The libraries were not installed or not copied |
 | `no such file or directory`, but the file is there | Artifact | Wrong C library, see the [next lesson](/programming/deploying/02-container-images/) |
-| `exec format error` | Artifact | Built for another type of processor, for example ARM instead of x86-64 |
+| `exec format error` | Artifact | Built for another type of processor, for example ARM instead of x86-64. If the file is a **script**: its first line is not `#!/bin/sh` or similar, perhaps because there is an empty line above it |
 | `EADDRINUSE`, `Address already in use` | Settings | Another program has this port |
 | `EACCES`, `Permission denied` on a port | Settings | Ports below 1024 are for root on a normal system |
 | `ECONNREFUSED`, `Connection refused` | Settings | The program runs, but its database or other service does not answer at this address |
@@ -488,6 +510,8 @@ maven-status
 stock.jar
 ```
 
+Only `stock.jar` is delivered. `classes` holds the bytecode before it was packed, and the other three folders are notes that Maven keeps for itself.
+
 `mvn package` compiles the code and packs it. `-q` (*quiet*) prints only errors. The first run takes longer, because Maven downloads its own parts. Now start it with a smaller image, which has Java but no Maven and no compiler:
 
 ```bash
@@ -525,6 +549,19 @@ Run 'docker run --help' for more information
 ```
 
 The artifact is fine. The runtime is missing.
+
+**How to read such a long line: from the end.** One program calls the next one, and each one puts its own words in front of the error that it got:
+
+```boxes
+title One error, passed on four times
+row who says it
+seg Docker | failed to create task | gray
+seg shim | failed to create shim task | gray
+seg runc | unable to start | gray
+seg the reason | "java": not found | red
+```
+
+`shim` and `runc` are small helpers of Docker that start the container. They only pass the message on. The last part, behind the last colons, is the reason.
 
 **7. Move the port.** Box 1 reads `PORT`. The left number of `-p` stays free to choose, and the right one must be the port of the program:
 
@@ -601,6 +638,12 @@ Time limit: 10 minutes. Do step 4 of the lab first, then run `./break.sh`.
 `http://localhost:8082/` does not answer."
 
 There are two faults. The second one appears only after you have repaired the first.
+
+One rule for this task: do not type the command from step 4 again. First write down all settings of the container, then change **only** what is wrong. In real life, the other settings are there for a reason. This shows the image, the variables and the command:
+
+```bash norun
+docker inspect -f '{{.Config.Image}} {{.Config.Env}} {{.Config.Cmd}}' stock
+```
 
 <details>
 <summary>Solution</summary>

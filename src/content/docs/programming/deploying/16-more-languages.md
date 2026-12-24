@@ -110,8 +110,8 @@ flowchart TB
 They all make bytecode for the JVM. For you, **they are Java**: the same images, the same memory settings, the same `jcmd`. The error traces look the same, with strange names in it.
 
 - **Kotlin** is the usual language for Android and common with Spring Boot. In a trace, you see `MainKt`.
-- **Scala** has a slow build that needs much memory. `sbt` needs 2 GB or more. **Spark** programs are often in Scala. There, the version of Scala is part of the name of the library (`spark-core_2.13`), and a mixture ends with `NoSuchMethodError`.
-- **Groovy** is the language of the `Jenkinsfile`, and of older Gradle files.
+- **Scala** has a slow build that needs much memory. `sbt` needs 2 GB or more. The version of `sbt` itself stands in `project/build.properties`. **Spark** programs are often in Scala. There, the version of Scala is part of the name of the library (`spark-core_2.13`), and a mixture ends with `NoSuchMethodError`.
+- **Groovy** is the language of the `Jenkinsfile`, and of older Gradle files. Jenkins runs it in a closed room, the *sandbox*. `RejectedAccessException: Scripts not permitted to use method ...` is this protection and no fault. Use a ready step or a library that somebody has checked. An administrator can allow a single method. Never switch the sandbox off.
 
 ### Elixir and Erlang
 
@@ -142,8 +142,19 @@ What you need for the operation:
 | Settings | `config/runtime.exs` is read at the **start**, `config/config.exs` during the **build** |
 | Phoenix | `SECRET_KEY_BASE`, `PHX_SERVER=true` (without it, no port is open), `PHX_HOST` |
 | Look inside | `bin/NAME remote` opens a shell in the running program. `bin/NAME rpc '...'` runs one line |
-| CPU | One process of Linux uses all CPUs. `+S 2:2` in `ERL_FLAGS` sets the number of its schedulers |
-| Cluster | Several copies can connect to one large system. They need the same secret, the **cookie** (`RELEASE_COOKIE`), and the ports 4369 and others. **Who has the cookie, can run everything** |
+| CPU | One process of Linux uses all CPUs, see below |
+| Cluster | Several copies can connect to one large system, see below |
+
+**CPU: the schedulers.** A **scheduler** is a thread of Linux that runs the tiny processes, one after the other. The BEAM starts one for each CPU. It sees the limit of a container by itself. We asked it on a machine with 4 CPUs, in a container with `--cpus 2`: 4 schedulers exist, 2 of them work. So normally you set nothing. If you must, the variable is `ERL_FLAGS="+S 2:2"`. The first number says how many exist, the second one how many work at the start.
+
+A scheduler without work does not sleep at once. It looks around for a moment, whether something new comes (*busy waiting*). So a quiet program can show some CPU use that is no real work. With a small CPU limit, this costs time that you need later, and an automatic scaling by CPU adds copies for nothing. `ERL_FLAGS="+sbwt none"` switches it off.
+
+**Cluster.** The copies need four things:
+
+1. The same secret, the **cookie** (`RELEASE_COOKIE`). **Who has the cookie, can run everything.**
+2. Open ports between them: 4369 for the "telephone book" `epmd`, and one more for each copy.
+3. A name that the others can reach: `RELEASE_DISTRIBUTION=name` and `RELEASE_NODE=stamps@10.0.3.7`, with the address of the pod.
+4. Somebody who tells them about each other. In Kubernetes, this is usually the library **libcluster**. It asks the DNS for all addresses of a service without an own address (*headless Service*).
 
 :::caution
 A crash inside of the program is normal here, and does not end the container. So `restarts: 0` says little. Watch the log for "terminating" and numbers of the program itself.
@@ -161,12 +172,26 @@ Both run JavaScript and TypeScript without a build, like [Node.js](/programming/
 | `--allow-read=/data` | Reading, only there |
 | `--allow-write=/data` | Writing |
 | `--allow-env=PORT` | Reading this variable |
-| `--allow-run`, `--allow-ffi` | Starting other programs. Whoever has this, has everything |
+| `--allow-run` | Starting other programs. They run without the protection of Deno, so this is nearly everything |
+| `--allow-ffi` | Loading libraries in machine code (`.so` files). Deno cannot watch them either |
 | `-A` | All of it. Convenient, and the idea is lost |
+
+```scene
+title The guard in the runtime
+p file 0,1 "server.ts" "the program"
+d shield 50,1 "Deno" "has the list"
+a db 100,0 "prices.json" "on the list"
+b key 100,2 "/etc/passwd" "not on the list"
+step The program cannot open anything itself. It must ask Deno. | p>d "may I?" blue | hi d
+step `prices.json` is on the list of the start command. | d>a "yes" green | hi a
+step `/etc/passwd` is not. The program gets an error instead of the file, also if a burglar has asked. | d>b "NotCapable" red | hi b
+```
 
 If a right is missing, the error names it: `NotCapable: Requires read access to ...`. In a container, nobody can answer a question, so it is an error at once.
 
 **Bun** aims at speed, and at being a replacement for Node.js. It uses another engine (JavaScriptCore, from Safari). `bun install --frozen-lockfile` reads `bun.lock`. Not every package for Node.js works. If a strange error only happens with Bun, test the same program with Node.js.
+
+The other direction does not always work. If the code uses functions that begin with `Deno.` or `Bun.`, it does not run in an image of Node.js. Take the official ones, `denoland/deno` or `oven/bun`.
 
 ### Perl
 
@@ -176,12 +201,13 @@ For twenty years, Perl was the glue of system administration, and it is still in
 - The archive of all modules is **CPAN**. `cpanm NAME` installs one. In Debian, many are also packages: `libjson-maybexs-perl`.
 - **Do not replace the Perl of the system,** and do not install modules into it. Tools of the system use it. Take a container.
 - `perl -c script.pl` only checks the syntax, like `bash -n`.
+- **CGI** is the oldest way to make a web page with a program: the web server starts a **new process for each request**. Perl then loads all modules each time, and this is slow. The repair needs little new code: let processes stay alive, for example with **Starman**, as PHP does with FPM.
 
 ### R and Julia
 
 They come from data science, and arrive as "we have a model, please put it on a server".
 
-- **R** needs many packages of the system (`libcurl4-openssl-dev` and others), and compiles for a long time. The images `rocker/r-ver` and `rocker/shiny` help. Web applications with **Shiny** keep a connection for each user, and one R process calculates one thing at a time.
+- **R** needs many packages of the system (`libcurl4-openssl-dev` and others), and compiles for a long time, because the usual archive CRAN has only source code for Linux. The *Posit Package Manager* has finished packages, and Debian has some under names such as `r-cran-ggplot2`. Restore `renv.lock` before you copy the code, and the layer stays in the cache. The images `rocker/r-ver` and `rocker/shiny` help. Web applications with **Shiny** keep a connection for each user, and one R process calculates one thing at a time.
 - **Julia** compiles functions at the first use. The first request is therefore very slow. A warm-up before the health check helps.
 
 ### Swift, Dart, Zig, Haskell and others
@@ -189,6 +215,8 @@ They come from data science, and arrive as "we have a model, please put it on a 
 They make machine code. So the rules from [C and C++](/programming/deploying/15-c-and-cpp/) are valid: which processor, which C library, which shared libraries. The pattern is always: a build stage with the large image of the language, and a last stage with nearly nothing.
 
 - **Swift** also exists for servers (framework **Vapor**). The last stage is `swift:6-slim`, or a static build with the *Static Linux SDK*.
+- **Haskell** has a garbage collector in its programs, like Go. Give it a limit below the one of the container: `./NAME +RTS -M400m -RTS`. It works if the program was linked with `-rtsopts`.
+- **COBOL** programs usually read and write files at night. Ask about three things: the form of the files (fixed length, and often the character set EBCDIC of the mainframe instead of ASCII), the licence, and the point from where one can start again after a crash. Otherwise, half of the payments run twice.
 - **Flutter** makes apps for phones, and also web pages: `build/web` is a folder with files. Deploy it like [React](/programming/deploying/11-react/).
 
 ### Generators for static pages
@@ -199,7 +227,18 @@ Hugo, Jekyll, Astro, Docusaurus, MkDocs, Sphinx: they read text and write HTML. 
 
 **WebAssembly** (*Wasm*) is a small, common machine code that no real processor has. Compilers for Rust, C, Go and others can write it. It runs in the browser, and with a small runtime such as **Wasmtime** also on a server. There, it starts in milliseconds, runs on every processor, and may do nothing without permission.
 
-You meet it today as a plugin: filters in Envoy and Istio, functions at a CDN. Containerd can start it with an additional "shim" in Kubernetes. For normal services with database and network, containers are still the usual way.
+```scene
+title One file, three processors
+r file 0,1 "Rust, C, Go" "source code"
+w parcel 40,1 "filter.wasm" "one file"
+a server 100,0 "Intel server" "Wasmtime"
+b chip 100,1 "ARM server" "Wasmtime"
+c laptop 100,2 "Browser" "has it inside"
+step The compiler makes one file for a processor that does not exist. | r>w "compile" blue | hi w
+step A small runtime on each computer turns it into real machine code. | w>a "" green ; w>b "" green ; w>c "" green | hi w
+```
+
+You meet it today as a plugin: filters in Envoy and Istio, functions at a CDN. Kubernetes can start it too. There, a program called **containerd** starts the containers on each server, with a small helper for each kind of container, the *shim*. With another shim, it starts Wasm files. For normal services with database and network, containers are still the usual way.
 
 ### A method for all others
 
@@ -290,7 +329,7 @@ PID                 COMMAND
 23661               erl_child_setup 20000
 ```
 
-More than sixty processes inside, and for Linux it is only one, named `beam.smp`. (The others are small helpers.)
+More than sixty processes inside, and for Linux it is only one, named `beam.smp`. The others are helpers: `epmd` is the telephone book for a cluster and listens on port 4369. `erl_child_setup` starts programs from outside, if the BEAM needs one.
 
 **3. Let it crash.** Collect three stamps, then kill the inner process that has the card:
 
@@ -555,7 +594,7 @@ The large table is [above](#the-table). The errors:
 | `NotCapable: Requires ... access` | Deno | Permission missing |
 | `there is no package called 'x'` | R | `renv::restore()` |
 | `NoSuchMethodError: scala...` | Scala | Versions of Scala mixed |
-| `(UndefinedFunctionError) function X.y/2 is undefined` | Elixir | Module missing in the release |
+| `(UndefinedFunctionError) function X.y/2 is undefined` | Elixir | Module missing in the release. Read it so: module `X`, function `y`, called with 2 arguments |
 | `invalid ELF header`, `GLIBC_...` | All with machine code | Built for another system |
 
 ## Primary sources

@@ -124,11 +124,23 @@ Look at the project, or at the finished folder:
 | `Global.asax`, `packages.config`, `.aspx` files | .NET Framework | Windows with IIS |
 | `web.config` alone | **Says nothing.** Modern .NET creates one too, for the case that somebody uses IIS | |
 
-The old parts that have no successor in modern .NET are **Web Forms** (`.aspx`), **WCF servers** and .NET Remoting. An application with
-these must be rewritten in parts. For the others, there are tools that help with the change.
+**IIS** (*Internet Information Services*) is the web server of Windows, what nginx is on Linux.
 
-.NET Framework is not dead. It is a part of Windows and is supported as long as the Windows version. If such an application must go into a container, it needs
-**Windows containers**: images of several gigabytes, on Windows hosts. Kubernetes can have Windows nodes for this.
+**Can the old application move to Linux?** Look for these parts:
+
+| Part | What it is | How you see it | The way |
+| --- | --- | --- | --- |
+| **Web Forms** | Web pages in the style of 2002 | Files with `.aspx` | No successor. Must be written again |
+| **.NET Remoting** | Programs that call each other over the network, very old | `System.Runtime.Remoting` in the code | No successor. Must be written again |
+| **WCF server** | A service with XML messages (SOAP) | Files with `.svc`, `system.serviceModel` in `web.config` | **CoreWCF**, which Microsoft supports. It covers only a part, so the developers must check it |
+| Everything else | Libraries, MVC pages, Web API | | Can be converted, and there are tools that help |
+
+**The trap: it compiles, but fails on Linux.** Some parts of Windows exist as a library for modern .NET: the registry, the event log, WMI, `System.Drawing`. The build is green. On Linux, the first call throws `PlatformNotSupportedException`. Two things find such places early: the warning `CA1416` in the build, and tests that run **in the Linux container**. Settings from the registry become environment variables.
+
+**.NET Framework is not dead**, but look at the version. 4.7 to 4.8.1 are supported as long as the Windows version. 4.6.2 ends on January 12, 2027, and 3.5 SP1 on January 9, 2029. 4.6.1 and older have already ended.
+
+If such an application must go into a container, it needs
+**Windows containers**: images of several gigabytes (`mcr.microsoft.com/dotnet/framework/aspnet`), on Windows hosts. The Windows version of the image must fit the one of the host: an image for `ltsc2022` runs on Windows Server 2022. Otherwise the container does not start. Kubernetes can have Windows nodes for this, and the pod asks for one with `nodeSelector: {kubernetes.io/os: windows}`.
 
 **The languages:** C# is the main one. **F#** and **Visual Basic** make the same bytecode and are deployed in the same way.
 
@@ -144,6 +156,8 @@ these must be rewritten in parts. For the others, there are tools that help with
 | Worker Service | A program in the background | No port, no HTTP check |
 | Entity Framework Core | Access to databases | Database changes ("migrations") |
 | MAUI, WPF, WinForms | Programs with windows, for phones and PCs | Not your servers |
+
+**How do you check a worker that has no port?** A process that is "Up" may do nothing. There are two ways. The loop of the program writes the time into a file after each round, and the check looks whether this file is younger than two minutes. Or the developers add a tiny health address. In both cases, also set an alarm on the length of the queue: this is what the customers feel.
 
 ### Versions and support
 
@@ -161,6 +175,8 @@ Two rules differ from Java:
 
 1. **A program for 8.0 does not start on 10 by itself.** It looks for the same main version. Change `TargetFramework` and build again. As an exception, `DOTNET_ROLL_FORWARD=Major` allows the jump, and then you must test well.
 2. **Small updates happen by themselves.** A program built with 10.0.0 takes the newest 10.0.x that is installed. So a new base image is enough for a security update of the runtime.
+
+**What can break at a large update?** Parts that were removed. The best known is `BinaryFormatter`, gone since .NET 9, because reading such data could run foreign code. The code may still compile. Also think of data that lies somewhere in the old form, in a cache or in files. During the update, old and new copies must both be able to read it.
 
 ### The project and the build
 
@@ -197,12 +213,19 @@ Several projects together form a **solution**, a file with the ending `.sln` or 
 | `--no-restore` | Libraries are already there |
 | `-r linux-x64` | For this system and processor. Others: `linux-arm64`, `linux-musl-x64` (Alpine), `win-x64` |
 | `--self-contained` | Bring the runtime along |
+| `-p:NAME=VALUE` | Set a **property** of the project, the same as `<NAME>VALUE</NAME>` in the `.csproj` |
+
+**`NETSDK1047: Assets file ... doesn't have a target for 'net10.0/linux-arm64'`:** `restore` and `publish` must know the same target. Give `-r linux-arm64` to both, or leave out `--no-restore`.
 
 **Lock file:** it is not on by default. With `<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>` in the project, NuGet writes `packages.lock.json`, and the pipeline uses
 `dotnet restore --locked-mode`. Private registries and their names stand in `nuget.config`.
 
 **`global.json`** fixes the version of the **SDK**. If the build machine has another one, the message is `A compatible .NET SDK was not found`. Either install
 the wanted one or correct the file. The option `rollForward` in it says how strict it is.
+
+**SDK and program may have different versions**, but only in one direction. The SDK 10 can also build a program for .NET 8. The SDK 8 cannot build one for .NET 10, and says `NETSDK1045`. Then take the newer SDK image.
+
+**A build fails, and nobody has changed anything.** `dotnet restore` compares all libraries with a list of known security holes. Findings are warnings with the numbers `NU1901` to `NU1904`. If the project treats warnings as errors, a new entry in this list stops an old build. `dotnet nuget why till.csproj NAME` shows who brings the library. Then update that one, or name the repaired version directly in the project. Don't switch off the whole check.
 
 ### What is in the published folder?
 
@@ -216,6 +239,7 @@ the wanted one or correct the file. The option `rollForward` in it says how stri
 | `appsettings.json` | Default settings |
 | `web.config` | Only for IIS on Windows |
 | `wwwroot/` | Pictures and scripts for the browser, if there are any |
+| `till.staticwebassets.endpoints.json` | The list of these pictures and scripts. Here it is empty |
 
 ### Four ways to deliver
 
@@ -241,6 +265,10 @@ seg limits | not every library works | orange
 | Self-contained | `-r linux-x64 --self-contained` | Servers without .NET |
 | Single file | also `-p:PublishSingleFile=true` | Tools that somebody copies by hand |
 | Native AOT | `-p:PublishAot=true` | Fast start, functions, small tools |
+
+**Single file is only packing.** All files are in one, but it is still bytecode for one system. Without `--self-contained`, it still needs an installed runtime.
+
+**The catch of native AOT: trimming.** To make the program small, the build throws away code that seems to be unused. If the program looks for a class **by its name** only when it runs, the build cannot see it, and the class is gone. This happens with JSON and with plugins. The tests of the developers do not find it, because they run with the normal build. So take the warnings `IL2...` and `IL3...` seriously, and test the finished program.
 
 **The catch of self-contained:** security updates of the runtime are now your work. The program brings its own runtime, so you must build and deliver it again for each update.
 
@@ -272,7 +300,7 @@ EXPOSE 8080
 ENTRYPOINT ["dotnet", "till.dll"]
 ```
 
-- `COPY till.csproj` first, then `restore`: the cache trick. With several projects, copy all `.csproj` files.
+- `COPY till.csproj` first, then `restore`: the cache trick. With several projects, copy all `.csproj` files. Also copy these, if they exist: `Directory.Build.props` (common settings of all projects), `Directory.Packages.props` (common versions), `nuget.config`, `global.json` and `packages.lock.json`. Without them, `restore` works with other values than the build.
 - `$APP_UID` is a variable of the base image with the number 1654. The user exists, but you must switch to it yourself.
 - Since .NET 8, the images listen on port **8080**. Before, it was 80. Old guides and old Kubernetes files still have 80, and then nothing answers.
 - **The name of the `.dll` is case-sensitive on Linux.** `Till.dll` and `till.dll` are two files. On the Windows laptop of the developer, both work.
@@ -289,6 +317,8 @@ This gives two faults:
 
 Solutions: the normal image, or the `-extra` variant of the small one (`10.0-noble-chiseled-extra`), or install `libicu` (`icu-libs` on Alpine, and set `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false`). If the program shows no texts to people, invariant mode is fine.
 
+**Which country is it, if nobody says it?** On Windows, .NET takes the region of the server, on Linux the variable `LANG`. In a container there is mostly none, and prices suddenly have a dot and the strange sign `¤` instead of `€`. Setting `LANG` helps for now. The right repair is in the program: it should name the country itself, as our cash desk does with `de-DE`.
+
 ### Reading a .NET error
 
 ```text title="Example"
@@ -301,7 +331,7 @@ Unhandled exception. System.InvalidOperationException: Cannot start the till
 
 - The reason is after the **last `--->`**, the *inner exception*. In Java this was `Caused by:`.
 - The first `at` line with a file of your project shows the place: `/src/Program.cs:line 14`. This works only if the `.pdb` file is there.
-- An unhandled exception ends the process with exit code **134** on Linux (SIGABRT).
+- An unhandled exception ends the process with SIGABRT. On a normal Linux, this is exit code **134**. As process 1 in a container, it is **139**, for the reason from [lesson 3](/programming/deploying/03-running-well/). We tested both.
 
 ## Worked example
 
@@ -355,7 +385,7 @@ cat till/till.csproj
 </Project>
 ```
 
-`net10.0`, and `Microsoft.NET.Sdk.Web` means a web application.
+`net10.0`, and `Microsoft.NET.Sdk.Web` means a web application. `Nullable` and `ImplicitUsings` are only for the compiler. They mean nothing for the deployment.
 
 **2. Publish it.** The volume `lab-nuget` keeps downloads. The tool writes its results into the folder `out`:
 
@@ -398,7 +428,27 @@ Framework: 'Microsoft.AspNetCore.App', version '10.0.0' (x64)
 
 The message names exactly what is missing: `Microsoft.AspNetCore.App`.
 
-**4. Build the real image and start it.** Two underscores in the variable stand for one level in `appsettings.json`:
+**4. Build the real image and start it.** First, look at the settings that we can change:
+
+```bash
+cat till/appsettings.json
+```
+
+```text
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning"
+    }
+  },
+  "Till": {
+    "Branch": "branch not set"
+  }
+}
+```
+
+`Branch` lies **inside** of `Till`. In the name of a variable, two underscores stand for this step inwards: `Till` + `__` + `Branch`. The variable wins over the file:
 
 ```bash
 docker build -q -t till-net till
@@ -425,6 +475,8 @@ info: Microsoft.Hosting.Lifetime[0]
 ```
 
 A cash desk "for Windows", on Linux.
+
+A log entry of .NET has two lines. The first one holds the level (`info`), the part of the program that speaks, and in brackets the number of the event. The text is in the second line. `Content root path` is the folder in which the program looks for `appsettings.json`.
 
 **5. Take the smaller image.** `Dockerfile.chiseled` differs only in the base image:
 
@@ -527,7 +579,7 @@ till-net
 8. `global.json`. Install this SDK or correct the version in the file.
 9. Linux distinguishes capital and small letters in file names, Windows does not. Write the name as it is.
 10. Framework-dependent. The runtime is shared in the base image, the images differ only by some kilobytes, and an update of the base image updates all.
-11. `TargetFramework` of every project. Groups: modern .NET, ready to move. .NET Framework without special parts, can be converted. .NET Framework with Web Forms or WCF servers, needs a rewrite or stays on Windows.
+11. `TargetFramework` of every project. Groups: modern .NET, ready to move. .NET Framework without special parts, can be converted. WCF servers, check CoreWCF. .NET Framework with Web Forms, needs a rewrite or stays on Windows.
 12. Even ones are enough: one large update every two years, with three years of support. Both ways are fine, but there must be a plan before the end of support.
 
 </details>

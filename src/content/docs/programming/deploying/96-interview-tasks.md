@@ -114,7 +114,7 @@ node_modules
 | 5 | C, C++, Rust | The loader is missing: built for glibc, runs on Alpine, or the other way round | `file scale` |
 | 6 | Ruby | `bundle install` was not run in this image, or into another folder | `bundle env`, look at `BUNDLE_PATH` |
 | 7 | PostgreSQL, **not** the application | Wrong password or user. The network is good, since it has answered | Which Secret does the pod really have? |
-| 8 | Node.js | The heap has reached its own limit, exit code 134. It is not the limit of the container (137) | Is it a leak or simply too small? |
+| 8 | Node.js | The heap has reached its own limit, exit code 134, or 139 if Node.js is process 1 in the container. It is not the limit of the container (137) | Is it a leak or simply too small? |
 
 **What the interviewer wants to see:** number 7. A good answer also says what is **not** broken.
 
@@ -182,6 +182,8 @@ cd work/4
 docker compose -p task4 logs web
 ```
 
+(`-p task4` is the name of the project under which `setup.sh` has started the containers. Without it, Compose uses the name of the folder and finds nothing.)
+
 `connect() failed (111: Connection refused) while connecting to upstream`. nginx calls `127.0.0.1:9000`. But in a container, this is the container itself, and PHP runs in the other one. Its name is `php`:
 
 ```nginx
@@ -241,7 +243,7 @@ If you remove only the two options, the service also lives, but the heap is a qu
 
 **Goal.** Make a service stop cleanly.
 
-**Setup.** `./setup.sh 6`
+**Setup.** `./setup.sh 6`. The cash desk is at http://localhost:8206. After a change, `work/6/run.sh` builds and starts it again.
 
 **Your task.** A payment needs three seconds. At each update, `docker stop` needs ten seconds, and longer payments are lost. The developer says: "I have a handler for SIGTERM, look into `server.js`!" This is true. Find the reason in `work/6`, without changing `server.js`. The time zone in `start.sh` must stay.
 
@@ -253,8 +255,8 @@ If you remove only the two options, the service also lives, but the heap is a qu
 Who is process 1?
 
 ```bash norun
-docker run -d --name task6 task6
 docker top task6
+time docker stop task6
 ```
 
 You see `/bin/sh -c ./start.sh`, then `/bin/sh ./start.sh`, and only then `node server.js`. SIGTERM goes to the first one, and a shell does not pass it on. After ten seconds, everything is killed.
@@ -275,6 +277,8 @@ exec node server.js
 ```
 
 The last `echo` never comes now, since the shell does not exist any more. So it can go.
+
+Start it again with `work/6/run.sh` and repeat both commands: one process, and the stop takes no longer than an open payment.
 
 **What the interviewer wants to see:** the word `exec`, and that you checked with `docker top` instead of arguing with the developer.
 
@@ -347,27 +351,42 @@ jobs:
 
   test-stage:
     needs: image
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, shop]
     environment: test
+    concurrency: deploy-test
+    permissions: { contents: read, packages: read }
     steps:
       - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - run: ./deploy.sh test "ghcr.io/${{ github.repository }}@${{ needs.image.outputs.digest }}"
 
   production:
     needs: [image, test-stage]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, shop]
     environment: production
+    concurrency: deploy-production
+    permissions: { contents: read, packages: read }
     steps:
       - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - run: ./deploy.sh prod "ghcr.io/${{ github.repository }}@${{ needs.image.outputs.digest }}"
 ```
 
 - The yes of a person is not in the file. It is set in the repository, at the environment `production`: "Required reviewers".
-- Test stage and production take the **digest** from the job `image`. Nothing is built twice.
+- Test stage and production take the **digest** from the job `image`. Nothing is built twice. The way of the digest: the step has `id: build`, the job hands it out under `outputs`, the next jobs read it with `needs.image.outputs.digest`. Every line is explained in [From the test to production](/programming/deploying/17-pipelines/#from-the-test-to-production).
+- `runs-on: [self-hosted, shop]` is a runner on the server itself, because `deploy.sh` starts the container on the machine where it runs. If you assume that `deploy.sh` goes to the server with SSH, a normal machine is right too. **Say which one you assume.**
 - `cache: maven` and `type=gha` are the two caches.
 - Rights: only the job `image` may write packages.
 
-**What the interviewer wants to see:** you say by yourself what is missing: the actions should be pinned with the full commit hash, a scan, and how `deploy.sh` logs in to the server (OIDC, no stored key). See [Pipelines](/programming/deploying/17-pipelines/).
+**What the interviewer wants to see:** you say by yourself what is missing: the actions should be pinned with the full commit hash, a scan, and that the runner on the server belongs only to a private repository. See [Pipelines](/programming/deploying/17-pipelines/).
 
 </details>
 
@@ -402,7 +421,11 @@ Twelve orders then go in two rounds of 0.3 seconds, about 0.65 in total.
 
 **Goal.** Turn sentences into YAML.
 
-**Your task.** Write a Deployment and a Service for this text. If you have the cluster from [Kubernetes for applications](/programming/deploying/18-kubernetes/), you can test it there with `k apply --dry-run=server -f -`.
+**Your task.** Write a Deployment and a Service for this text. If you have the cluster from [Kubernetes for applications](/programming/deploying/18-kubernetes/), you can test it there. The cluster checks the file and changes nothing:
+
+```bash norun
+docker exec -i cluster kubectl apply --dry-run=server -f - < loyalty.yaml
+```
 
 > The service `loyalty` has the image `registry.example.com/loyalty@sha256:` and 64 zeros. It listens on 8080. It is written in Java and needs up to 90 seconds to start. Usually it uses 600 MB, never more than 900 MB. `/live` says if it is alive, `/ready` if it can take guests. The longest request takes 20 seconds. The password of the database is in the Secret `loyalty-db`, under the name `password`, and the program wants it as `DB_PASSWORD`. An update must not lose anybody. It must survive that one server is lost.
 
@@ -428,9 +451,10 @@ spec:
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule
           labelSelector:
             matchLabels: { app: loyalty }
+          matchLabelKeys: [pod-template-hash]
       containers:
         - name: loyalty
           image: registry.example.com/loyalty@sha256:0000000000000000000000000000000000000000000000000000000000000000
@@ -470,7 +494,8 @@ spec:
 - **Start:** 5 × 30 = 150 seconds, a reserve over the 90.
 - **Stop:** 10 + 20 is 30, so 45 with a reserve.
 - **Memory:** never more than 900 MB, so 1 GB. Request and limit are equal here. Java does not give memory back easily, and so the pod is among the last ones to be removed from a full server.
-- **One server lost:** two copies are the least, and they must stand on different servers.
+- **One server lost:** two copies are the least, and they must stand on different servers. `DoNotSchedule` makes it a **must**: a pod that finds no other server stays `Pending`. `ScheduleAnyway` would only be a wish, and both could land on the same server. `matchLabelKeys` counts old and new pods separately, so an update also works with only two servers.
+- **The password:** `secretKeyRef` takes **one** value out of a Secret and gives it another name. `name` is the Secret, `key` the entry in it.
 - **CPU:** the text says nothing about it. 500m is a guess, and you must **say** that it is one.
 
 **What the interviewer wants to see:** the numbers in the YAML have a reason in the text.
@@ -498,9 +523,9 @@ First ask questions, then make a plan with steps, and name the risks.
 4. **The invoices** go into a bucket or a common volume. Copy, then compare the number and the checksums.
 5. **The mails at two:** out of the application, into a `CronJob`. Otherwise two copies send each mail twice.
 6. **The logins:** in Redis or the database. Until then, one copy, or the same guest always to the same pod (*sticky sessions*), and tell people that a restart logs them out.
-7. **Probes, limits, clean stop.** `MaxRAMPercentage` exists in Java 8 since 8u191. Older ones do not see the limit at all.
+7. **Probes, limits, clean stop.** `MaxRAMPercentage` exists in Java 8 since 8u191. But on the servers of today (cgroup v2), Java 8 sees the limit of the container only since **8u372**. Older ones calculate with the memory of the whole server, and the pod is killed. So take the newest Java 8.
 8. **Move:** for one week both, the new one for a few users, then all. The old server is switched off, but not deleted, for one month.
-9. **Only now update:** Java 8 to 17 or newer, Tomcat 7 to 9. Not directly to 10 or higher, because there `javax` became `jakarta`.
+9. **Only now update:** Java 8 to 17 or newer, Tomcat 7 to 9. Not directly to 10 or higher, because there `javax` became `jakarta`. But do not stop at 9: its support ends on March 31, 2027.
 
 **Risks:** nobody has the source. Addresses of other systems are written in the program. A certificate or a font is only on the old server. The clock and the time zone are different. The night job runs twice on the day of the move.
 

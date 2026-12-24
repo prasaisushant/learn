@@ -3,6 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 docker version > /dev/null || { echo "Docker does not answer. Is it installed and running?"; exit 1; }
+docker buildx version > /dev/null 2>&1 || { echo "The command docker buildx is missing. On Ubuntu: sudo apt install docker-buildx"; exit 1; }
 for image in registry:3 node:24-slim aquasec/trivy:0.77.0 moby/buildkit:buildx-stable-1; do docker pull -q "$image"; done
 docker rm -f registry > /dev/null 2>&1 || true
 docker run -d --name registry -p 127.0.0.1:8170:5000 registry:3 > /dev/null

@@ -7,7 +7,7 @@ mkdir -p work
 [ -d "work/$1" ] && { echo "work/$1 is already there. Run ./teardown.sh to start again."; exit 1; }
 cp -r "start/$1" "work/$1"
 cd "work/$1"
-if [ "$1" = 1 ]; then mv .env.example .env; fi
+if [ "$1" = 1 ]; then printf 'CAFE=laptop\nDB_PASSWORD=swordfish\n' > .env; fi
 if [ -x run.sh ]; then ./run.sh; fi
 if [ -f compose.yaml ]; then docker compose -p task4 up -d; fi
 echo "Task $1 is in work/$1"

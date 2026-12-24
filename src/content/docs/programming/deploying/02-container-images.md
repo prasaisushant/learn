@@ -163,7 +163,8 @@ the rest:
 | .NET | `*.csproj` | `dotnet restore` |
 | PHP | `composer.json composer.lock` | `composer install --no-scripts --no-autoloader` |
 | Ruby | `Gemfile Gemfile.lock` | `bundle install` |
-| Python, Go, Rust | `requirements.txt`, `go.mod go.sum`, `Cargo.toml Cargo.lock` | See their courses |
+| Go | `go.mod go.sum` | `go mod download` |
+| Python, Rust | `requirements.txt`, `Cargo.toml Cargo.lock` | See their courses |
 
 **In a pipeline the cache is often empty**, because each run gets a new machine.
 Then you must store it somewhere, for example with `--cache-to` and `--cache-from`
@@ -203,7 +204,7 @@ has the image can read it. The lab shows this.
 
 For a secret that the build really needs, such as a token for a private registry,
 use a **secret mount**. The file is there during this one line and never becomes part
-of a layer:
+of a layer. In this example it is `.npmrc`, the settings file of npm. It holds the address of the private registry and the token for it:
 
 ```dockerfile
 RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci
@@ -228,6 +229,8 @@ The name after `FROM` has the form `name:tag`. The **tag** says version and vari
 | `node:24-alpine` | Alpine Linux, very small, with another C library | Running, if you know the next section |
 | Distroless, for example `gcr.io/distroless/java25-debian13` | Only the runtime. No shell, no package manager | Running, with less for an attacker to use |
 | `scratch` | Nothing at all | Static programs in C, Go or Rust |
+
+**`scratch` is emptier than you think.** There are no CA certificates (so each HTTPS call fails), no list of time zones, no `/tmp` and no users. `gcr.io/distroless/static` is nearly as small and has all four. It is the better choice for most static programs.
 
 We measured the Node.js images on our machine:
 
@@ -280,10 +283,17 @@ There are three ways out:
 
 1. Build and run on the same family. This is the simplest.
 2. Build a **static** program, which carries its library inside. Good for C, Go and Rust.
-3. For Node.js, .NET and Java on Alpine: install **in** the Alpine image, so that the package manager takes the musl version.
+3. On Alpine, take the version that was made for Alpine:
+   - **Node.js:** run `npm ci` **in** the Alpine image. npm then loads the musl version of libraries with C code.
+   - **Java and .NET:** the `.jar` or `.dll` stays the same. Only the runtime must fit, so take the Alpine variant of the image (`eclipse-temurin:25-jre-alpine`, `aspnet:10.0-alpine`). The exception is a library with C code inside, for example for pictures or compression. It must contain a musl version, or it fails at the first call.
+
+**Two more surprises on Alpine:**
+
+- **Python** packages with C code come ready-made as **wheels**, mostly for glibc. If there is none for musl, `pip` compiles the package itself. This needs `gcc` and many minutes. For such projects, `python:slim` is faster to build and often even smaller.
+- **Memory with many threads:** musl gives out memory more slowly when many threads ask at the same moment. The same service can then answer fewer requests per second. If you suspect it, run the same load test on both bases.
 
 **Rule: never copy `node_modules`, `vendor` or a compiled program from your laptop
-into an image.** Build it in the image, or in a stage with the same base.
+into an image.** Build it in the image, or in a stage with the same base. This also counts for a virtual environment of Python: it holds the version of Python and absolute paths, so the build stage needs the same image and the same folder as the last stage.
 
 Also a matter of family is the **processor**. New Macs and AWS Graviton are `arm64`,
 most servers are `amd64`. The error is `exec format error`. Build for the right one,
@@ -293,8 +303,43 @@ or for both:
 docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.com/menu:1.0 --push .
 ```
 
-`--platform` lists the targets, and `--push` sends the result to the registry at once,
+`buildx` is the modern builder of Docker. `--platform` lists the targets, and `--push` sends the result to the registry at once,
 because a normal local image can hold only one of them on some systems.
+
+**How can an Intel machine run the `RUN` lines of an ARM image?** Normally, it cannot. The build stops with
+`exec format error`. It needs an **emulator**, QEMU: a program that reads the foreign
+instructions and carries them out one by one, like an interpreter at a meeting. You install it once:
+
+```bash norun
+docker run --privileged --rm tonistiigi/binfmt --install arm64
+```
+
+`--privileged` gives this container the rights to change the kernel of your machine, and `--install arm64` tells the kernel: "for programs of this type, call the emulator". Docker Desktop on Mac and Windows has it already.
+
+Emulation is slow, often several times slower. For large builds, there are two better ways:
+
+- Build each type on a machine of that type. Many pipelines offer ARM runners.
+- Let the compiler do it (**cross compiling**). Go, .NET and Rust can write programs for a foreign processor. A jar or plain JavaScript does not care about the processor at all.
+
+For cross compiling, the build stage runs on **your** processor, and only the last stage has the foreign one:
+
+```dockerfile
+FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+ARG TARGETOS TARGETARCH
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /server .
+
+FROM gcr.io/distroless/static
+COPY --from=build /server /server
+CMD ["/server"]
+```
+
+Docker fills in the three variables: `BUILDPLATFORM` is your machine, and `TARGETOS` and `TARGETARCH` are the target, for example `linux` and `arm64`. If you forget `GOARCH`, the build is green, and the ARM image holds an Intel program. In .NET, the same is `dotnet restore -a $TARGETARCH` and `dotnet publish -a $TARGETARCH`.
+
+**One name, two images.** After such a build, the tag points to a small list, the **index** (also *manifest list*), with one image for each processor. Whoever pulls gets the fitting one. If there is none, the message is `no matching manifest for linux/arm64`.
+
+In a cluster with both kinds of servers, an image for only one of them must be bound to the right nodes: `nodeSelector: {kubernetes.io/arch: amd64}`. This is first aid until there is an image for both.
 
 ### Who runs the program?
 
@@ -323,6 +368,8 @@ Both say what a container starts. `ENTRYPOINT` is the fixed part, and `CMD` is t
 part that you can replace at the end of `docker run`. If there is only `CMD`, it is the
 whole command.
 
+In Kubernetes, the names are different, and this confuses many people: `command` replaces `ENTRYPOINT` (and then the `CMD` of the image is ignored too), and `args` replaces `CMD`.
+
 More important is the **form**:
 
 | Form | What really runs | Result |
@@ -330,6 +377,8 @@ More important is the **form**:
 | `CMD ["node", "server.js"]` | `node server.js` as process 1 | Gets the stop signal. **Use this** |
 | `CMD node server.js` | `/bin/sh -c "node server.js"` | The shell may be process 1, and the signal can get lost |
 | `CMD ["node server.js"]` | One single word with a space in it | `executable file not found`. In the `node` images: `Cannot find module '/app/node server.js'` |
+
+Why do the `node` images answer differently? They bring an `ENTRYPOINT`, a small start script. If the first word is no known command, it puts `node` in front of it. So `docker run node:24-slim app.js` works, and a wrong `CMD` becomes a wrong file name.
 
 The first form is a list: each word in its own quotes. Variables such as `$PORT` do
 not work in it, because no shell is there to fill them in. If you need a start script, let its
@@ -360,6 +409,24 @@ Don't switch the check off. Give each tool the certificate of the company:
 Java is the one that surprises people: it has its own list of certificates and does
 not look at the one of the system. `keytool` is the tool for it, `-cacerts` means the
 list of this Java, and `changeit` really is its normal password.
+
+Java has two words for two files that look alike:
+
+```cards
+shield | Trust store | "Whom do I believe?" The CA certificates. By default `$JAVA_HOME/lib/security/cacerts`
+key | Key store | "Who am I?" The own key and certificate of this service, for HTTPS or a login with a certificate
+```
+
+- `-Djavax.net.ssl.trustStore=/path/company.jks` names another trust store. Take care: it **replaces** the normal list. If only your company is in it, all public addresses fail.
+- `-Djavax.net.debug=ssl:handshake` prints each step of the HTTPS connection. You see which certificate came and why Java did not like it.
+
+**The address of the proxy only for the build:**
+
+```bash norun
+docker build --build-arg HTTP_PROXY=http://proxy.example.com:3128 --build-arg HTTPS_PROXY=http://proxy.example.com:3128 --build-arg NO_PROXY=.example.com -t shop .
+```
+
+Docker knows these three names, and they do not stay in the image. `ENV HTTP_PROXY=...` in the Dockerfile **does** stay. Then the finished service sends its internal calls to the proxy too, and nobody understands why.
 
 ### Images without a Dockerfile
 
@@ -431,7 +498,7 @@ menu:good     9c2eec45defc        337MB         82.2MB
 menu:simple   1f1962ce2126       1.68GB          421MB
 ```
 
-`DISK USAGE` is the unpacked size, and `CONTENT SIZE` is what travels through the network.
+`DISK USAGE` is the unpacked size, and `CONTENT SIZE` is what travels through the network. In `EXTRA` stands a `U` (*in use*) as soon as a container uses the image. Here, there is none yet.
 
 **2. Who is running, and what is inside?** `id -un` prints the name of the user, and `du -sh` the size of a folder.
 
@@ -486,6 +553,8 @@ docker history menu:good --format '{{.Size}}  {{.CreatedBy}}' | head -7
 8.19kB  WORKDIR /app
 0B  ENV NODE_ENV=production
 ```
+
+Read it from the bottom to the top. The lines with `0B` change only a setting and no file. `# buildkit` is the name of the builder that made the layer. Our two files are only about 1 kB, but the layer has 16.4 kB: each file and each folder takes whole blocks of 4 kB on the disk. This is also why the empty folder of `WORKDIR` is not 0.
 
 After a change in `server.js`, only one layer of 16 kB must be sent to the servers. Everything else is already there.
 

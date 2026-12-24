@@ -76,7 +76,7 @@ flowchart TB
   subgraph P["One Node.js process"]
     L["Event loop<br/>one thread, your code"]
     H["Heap<br/>objects of your program"]
-    T["Helper threads of libuv<br/>4 by default: files, DNS names, crypto"]
+    T["Helper threads<br/>4 by default: files, DNS names, crypto"]
     W["Worker threads<br/>only if the program starts them"]
     L --- H
     L --> T
@@ -85,7 +85,7 @@ flowchart TB
   N["Network"] <--> L
 ```
 
-Your code runs in **one** thread. A few slow jobs go to the helpers. If all four helpers are busy, for example with checking passwords, reading files waits too. `UV_THREADPOOL_SIZE=16` gives more helpers.
+Your code runs in **one** thread. A few slow jobs go to the helpers. (They belong to **libuv**, the library inside of Node.js that does the waiting.) If all four helpers are busy, for example with checking passwords, reading files waits too. `UV_THREADPOOL_SIZE=16` gives more helpers.
 
 ## In depth
 
@@ -113,6 +113,8 @@ FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memor
 
 Above it are the last lines of the garbage collector: `Mark-Compact 126.9 -> 126.4 MB`. Before and after are nearly the same, so there was nothing to clean. The exit code is 134, or 139 as process 1.
 
+**The heap is small, but the container is full?** Then look at `external`, a third number that Node.js knows (`process.memoryUsage()`). It is memory **outside** of the heap, mostly for whole files (**Buffers**). It counts for the limit of the container, but not for the heap limit, so the option above does not help. The typical reason: the program loads a video of 300 MB into memory and then sends it. The repair is **streaming**, which passes the file on in small pieces, like water through a pipe. Or let a bucket or CDN deliver large files.
+
 ### Finding a memory leak
 
 A **leak** in JavaScript means: the program still holds things that it does not need any more. The typical places: a list or `Map` at the top of a file, a cache without a limit, listeners that are added again and again.
@@ -134,9 +136,9 @@ How to get a snapshot:
 | Way | How |
 | --- | --- |
 | By a signal | Start with `--heapsnapshot-signal=SIGUSR2`, then `docker kill -s USR2 NAME` |
-| Shortly before the end | `--heapsnapshot-near-heap-limit=1` |
+| Shortly before the end | `--heapsnapshot-near-heap-limit=1`. The number says how many snapshots it makes at most |
 
-The file ends in `.heapsnapshot` and lies in the working directory, so this must be a folder where the user may write. Developers open it in Chrome: Developer tools, *Memory*, *Load*.
+The file ends in `.heapsnapshot` and lies in the working directory, so this must be a folder where the user may write. Developers open it in Chrome: Developer tools, *Memory*, *Load*. If you load two files, choose *Comparison* instead of *Summary* at the top. The column *Delta* then shows what has grown.
 
 :::caution
 Making a snapshot **stops the program** for seconds and needs up to twice the memory of the heap. In a small container, it can be the reason for the end. Take the copy that gets no users, or raise the limit before. The file contains everything from the memory, also **passwords and customer data**.
@@ -150,12 +152,17 @@ Better is a number that you see all the time: the **event loop delay**. Node.js 
 
 Then the name of the function, with a CPU profile: start with `--cpu-prof`. When the process ends, it writes a file with the ending `.cpuprofile`. Chrome shows it under *Performance*.
 
+Two conditions are easy to forget:
+
+- **The option must be there at the start.** You cannot switch it on for a service that is stuck now. So start one copy with it, and wait for the fault.
+- **The process must end cleanly.** After SIGKILL, there is no file. So a service without a handler for SIGTERM leaves nothing behind after `docker stop`. Try `docker kill -s INT NAME`. It works if the program ends by itself on SIGINT.
+
 Usual suspects, also without a profile:
 
 - functions whose name ends in `Sync`: `readFileSync`, `execSync`, `pbkdf2Sync`
 - `JSON.parse` and `JSON.stringify` with many megabytes
 - large lists that are sorted, or PDF files that are made
-- certain regular expressions with long texts
+- certain regular expressions. Some try more and more ways with each letter, and 50 letters are enough to block the process for minutes. If a visitor can send such a text, this is an attack with a name: **ReDoS** (*regular expression denial of service*). Limit the length of the input, and let the developers use a safe expression.
 
 ### Worker threads, cluster, or more containers?
 
@@ -168,6 +175,10 @@ seg one container, several processes | for a server without containers | orange
 row more containers
 seg one process in each | the usual way in Kubernetes | green
 ```
+
+**Worker threads** live in one process. Each one has its own event loop **and its own heap**. So ten workers need about ten times the memory. They also use the CPU limit of the container: if they are busy, the main thread is paused too. Take about as many as you have CPUs, and let the other jobs wait in a queue with a limit.
+
+**Cluster** is a part of Node.js. It starts the same program several times, and all these processes share **one port**. (It has nothing to do with a cluster of servers.) You recognise it by `cluster.fork()` in the code. In a container it is rarely useful: Kubernetes can start more copies, and it sees when one of them dies.
 
 ### Several processes
 
@@ -192,6 +203,7 @@ The log says `Error: ...` with the place, or `ERR_UNHANDLED_REJECTION`. The righ
 `server.close()` takes no new connections, closes the idle ones, and calls you back when the last request is done. Two things often go wrong:
 
 - **Nobody calls it.** As process 1, Node.js ignores SIGTERM if there is no handler. Docker waits for 10 seconds and kills.
+- **Something keeps the server open.** `server.close()` waits for running requests, and also for WebSockets, which never end by themselves. Good programs close the WebSockets on their own and set a timer, shorter than the pause before SIGKILL. When it rings, they call `server.closeAllConnections()` and end.
 - **Something keeps the process alive.** Node.js ends by itself only when there is nothing left to do. A timer or an open database connection is something. So the log says "closed", and the process stays. Good programs stop the timers and call `process.exit(0)` at the end.
 
 ### Error 502 behind a load balancer
@@ -211,12 +223,32 @@ step The user gets a 502. | l>u "502" red | hi u
 
 **The rule: the server behind must keep the connection longer than the one in front.** The default of Node.js is 5 seconds (`server.keepAliveTimeout`). The load balancer of AWS keeps for 60 seconds. So the developers set about 65 seconds. The same rule is true for each server behind a proxy, in every language.
 
+### WebSockets behind nginx
+
+A normal request is a letter and an answer. A **WebSocket** is a telephone call: the line stays open, and both sides may speak. It begins as a normal request that asks for an **upgrade**. nginx does not pass this question on by itself. It needs three lines:
+
+```nginx
+location /live/ {
+    proxy_pass http://kitchen:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 1h;
+}
+```
+
+The last line is the second trap: without it, nginx hangs up after 60 seconds of silence. The other way is a small message (*ping*) from the program every 30 seconds. The same lines are needed for Blazor and SignalR from the [.NET lesson](/programming/deploying/07-dotnet-basics/).
+
+### Express, Fastify and NestJS
+
+These names stand in many `package.json` files. **Express** and **Fastify** are small helpers for web addresses, and each team builds its own order around them. **NestJS** is a large framework in TypeScript with fixed parts, on top of one of the two. For you, all three are the same: one Node.js process with a port. NestJS always needs a build, and it starts with `node dist/main.js`.
+
 ### Certificates and proxies
 
 | Problem | Solution |
 | --- | --- |
 | `SELF_SIGNED_CERT_IN_CHAIN`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | Node.js has its **own list** of certificates and ignores the one of the system. `NODE_EXTRA_CA_CERTS=/path/ca.pem` adds yours, or `NODE_OPTIONS=--use-system-ca` uses the list of the system |
-| `HTTPS_PROXY` has no effect | Node.js ignores it by default. `NODE_USE_ENV_PROXY=1` switches it on (24 and newer) |
+| `HTTPS_PROXY` has no effect | Node.js ignores it by default. `NODE_USE_ENV_PROXY=1` switches it on (24 and newer, and 22 from 22.21 on) |
 | Behind a proxy, all users have the same address | In Express: `app.set('trust proxy', 1)`, in the code |
 
 **Never** set `NODE_TLS_REJECT_UNAUTHORIZED=0`. It switches off every check of every certificate.
@@ -251,10 +283,10 @@ curl -s http://localhost:8115/metrics
 ```
 
 ```text
-aa83ad890244fae54daf51695d04026d3b1b9aba25d8ba188625d8dfafa8d795
+979230c39cc844c6d7475072f2ee16c5a2117fc9dc6e5250b865a0cac58796b5
 heap_used_mb 5
-rss_mb 44
-loop_delay_max_ms 10
+rss_mb 46
+loop_delay_max_ms 11
 ```
 
 | Line | Meaning |
@@ -263,42 +295,55 @@ loop_delay_max_ms 10
 | `rss_mb` | The whole memory of the process |
 | `loop_delay_max_ms` | The longest time that the waiter was busy without a break, since the last question. About 10 is the clock of the measurement itself |
 
-**2. Make 40 orders and look again.**
+**2. Photo 1, then more orders.** After five orders, we take the first photo. Then 35 more guests order:
 
 ```bash
-for i in $(seq 1 40); do curl -s http://localhost:8115/order; done | tail -1
+for i in $(seq 1 5); do curl -s http://localhost:8115/order; done | tail -1
+docker kill -s USR2 kitchen
+sleep 5
+for i in $(seq 1 35); do curl -s http://localhost:8115/order; done | tail -1
 curl -s http://localhost:8115/metrics
 ```
 
 ```text
+5 receipts
+kitchen
 40 receipts
-heap_used_mb 43
-rss_mb 96
-loop_delay_max_ms 22
+heap_used_mb 42
+rss_mb 171
+loop_delay_max_ms 399
 ```
 
 One order needs about 1 MB, and it never comes back.
 
-**3. Take a photo and read it.** `look.sh` prints the six largest groups of the newest file:
+**3. Photo 2, and compare.** `look.sh` prints the six largest groups of a photo. With `2`, it takes the second newest file, so the older one comes first:
 
 ```bash
 docker kill -s USR2 kitchen
 sleep 5
+./look.sh heapsnapshot 2
 ./look.sh heapsnapshot
 ```
 
 ```text
 kitchen
       MB    number  class
+     3.8    100000  Line
+     2.6     14100  (string)
+     2.1     31530  (code)
+     1.6      1203  (array)
+     0.6       159  (native)
+     0.5      5437  (object shape)
+      MB    number  class
     30.5    800000  Line
      7.7      1237  (array)
      2.6     14101  (string)
-     2.4     32876  (code)
+     2.4     32905  (code)
      0.6       159  (native)
      0.5      5495  (object shape)
 ```
 
-(`docker kill -s` only sends a signal. It does not end the program here.) The names in brackets are inner things of the engine. The first real name is `Line`, 800,000 times: 40 receipts with 20,000 lines each. Tell this name to the developers.
+(`docker kill -s` only sends a signal. It does not end the program here.) The names in brackets are inner things of the engine. Now compare the two photos line by line. Nearly everything has stayed the same. Only `Line` has grown, from 100,000 to 800,000: 40 receipts with 20,000 lines each. Tell this name to the developers.
 
 **4. Go on until the end.**
 
@@ -313,12 +358,14 @@ docker rm kitchen
 ```text
 131 receipts
 exit code 139, killed by the kernel: false
-[1:0x3b8e8000]     8617 ms: Mark-Compact (reduce) 126.9 (129.4) -> 126.4 (128.9) MB, pooled: 0 MB, 45.30 / 0.0
+[1:0x3d2c2000]    15514 ms: Mark-Compact (reduce) 127.4 (130.3) -> 127.0 (129.3) MB, pooled: 0 MB, 56.71 / 0.0
 FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory
 kitchen
 ```
 
 The container had 512 MB. The program ended at 128, by its own limit, and could say why.
+
+From the long line, you need only this: `8617 ms` after the start, a large cleaning (`Mark-Compact`) brought the used memory from `126.9` MB to `126.4` MB. The numbers in brackets are what the heap has reserved. `45.30` is how long it took, in milliseconds. You can ignore the rest.
 
 **5. Block the loop, and find the function.** Now with `--cpu-prof`. While somebody makes a report, you ask for `/`:
 
@@ -335,21 +382,21 @@ docker stop kitchen
 ```
 
 ```text
-b0558660812c01d85b917e39262d5cb8ad3fc1e4d72b591db8747a389aa947bf
+d418f80440804d53194cc911ab00c8bb522f52d9cc1929c358d15b0444d4d4b5
 open
-after 0.906989 seconds
-loop_delay_max_ms 1004
+after 0.906947 seconds
+loop_delay_max_ms 1009
 kitchen
       ms   samples  function
-     996       890  (idle)
-     974       871  makeReport /app/kitchen.js:7
-      32        29  (garbage collector)
-      12        11  /report /app/kitchen.js:32
-       8         7  (program)
-       3         3  compileForInternalLoader node:internal/bootstrap/realm:383
+    1005       872  (idle)
+     969       841  makeReport /app/kitchen.js:7
+      28        24  (garbage collector)
+      15        13  (program)
+       7         6  compileForInternalLoader node:internal/bootstrap/realm:383
+       6         5  /report /app/kitchen.js:32
 ```
 
-The profile names the function, the file and the line. `(idle)` means: the waiter had nothing to do.
+The profile names the function, the file and the line. `samples` is how often the profiler looked and found the program in this function. `(idle)` means: the waiter had nothing to do. `(program)` and names with `node:internal/` are parts of Node.js itself, not your code.
 
 **6. The same calculation in a worker thread.**
 
@@ -366,8 +413,8 @@ curl -s http://localhost:8115/metrics | tail -1
 ```text
 kitchen
 open
-after 0.002522 seconds
-loop_delay_max_ms 11
+after 0.005376 seconds
+loop_delay_max_ms 13
 ```
 
 The report needs the same time, but nobody else notices it.
@@ -467,7 +514,7 @@ Time limit: 25 minutes. Run `./break.sh`.
 
 **What the user reports:** "The pastry service on port 8116 has three problems. Checking a voucher blocks everybody. Selling cake eats memory. And each stop takes ten seconds."
 
-Find for each problem the **name** that the developers need. Do not open `pastry.js`. The service already runs with `--cpu-prof` and `--heapsnapshot-signal=SIGUSR2`. The addresses are `/voucher` and `/cake`. SIGINT (`docker kill -s INT broken`) ends it at once and writes the profile.
+For the first two problems, find the **name** that the developers need, without opening `pastry.js`. For the third one, prove that SIGTERM arrives, and say what is missing. The service already runs with `--cpu-prof` and `--heapsnapshot-signal=SIGUSR2`. The addresses are `/voucher` and `/cake`. SIGINT (`docker kill -s INT broken`) ends it at once and writes the profile.
 
 <details>
 <summary>Solution</summary>
